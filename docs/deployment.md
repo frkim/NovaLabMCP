@@ -87,14 +87,17 @@ the settings, signs in with `AZURE_CREDENTIALS`, and verifies that the Azure
 targets and smoke-test token are available before building. It publishes
 commit-tagged images, resolves their ACR digests, and deploys the exact
 digest references. The deployment builds the images once rather than
-repeating the separate CI image build. It then verifies API and
-frontend health, confirms
-unauthenticated REST access is rejected, obtains an API token for the
-deployment identity, verifies direct and frontend-proxied authenticated access,
-and confirms the viewer-only deployment identity cannot access the
-editor-only SSE stream.
-After successful verification, the workflow run summary lists the frontend and
-API URLs.
+repeating the separate CI image build. After deployment it checks API and
+frontend health, verifies anonymous REST requests are rejected, and uses the
+deployment identity's token to check direct API access, seeded records through
+the frontend proxy, and the read-only MCP tool catalog. It also verifies that
+the viewer identity cannot access the editor-only SSE stream. The run summary
+lists the frontend, API, and default read-only MCP URLs.
+
+For browser access, assign each intended user the API's `DemoViewer` role
+(or an explicitly appropriate higher role) on the API enterprise application.
+Successful Entra sign-in alone does not grant access to records. After a role
+change, retry the data load to refresh the token, or sign out and back in.
 
 The smoke check requires the deployment principal to be assigned the API's
 `DemoViewer` app role. Authentication configuration must be valid; deployment

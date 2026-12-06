@@ -71,9 +71,10 @@ type McpPreset = {
   arguments: Record<string, unknown>;
 };
 
-const API =
+const API = (
   process.env.NEXT_PUBLIC_API_URL ??
-  (process.env.NODE_ENV === "development" ? "http://localhost:5290" : "");
+  (process.env.NODE_ENV === "development" ? "http://localhost:5290" : "")
+).replace(/\/+$/, "");
 const SCENARIOS: Record<
   ScenarioId,
   { label: string; caption: string; entities: string[] }
@@ -117,6 +118,71 @@ const SCENARIOS: Record<
     ],
   },
 };
+
+function mcpPath(scenario: ScenarioId, capability: McpCapability) {
+  return `${API || "/api"}/mcp/${capability}/${scenario}`;
+}
+
+function McpConnection({
+  endpoint,
+  requiresToken,
+}: {
+  endpoint: string;
+  requiresToken: boolean;
+}) {
+  const [origin, setOrigin] = useState("");
+  const [copyStatus, setCopyStatus] = useState("");
+  const url = origin ? new URL(endpoint, origin).href : endpoint;
+
+  useEffect(() => setOrigin(window.location.origin), []);
+
+  async function copyUrl() {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopyStatus("URL copied.");
+    } catch {
+      setCopyStatus("Clipboard unavailable. Select and copy the URL.");
+    }
+  }
+
+  return (
+    <Card variant="outlined" sx={{ mb: 3 }}>
+      <CardContent>
+        <Stack spacing={1}>
+          <Typography variant="subtitle2">MCP connection</Typography>
+          <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
+            <TextField
+              label="MCP URL"
+              value={url}
+              size="small"
+              fullWidth
+              slotProps={{ input: { readOnly: true } }}
+            />
+            <Button
+              variant="outlined"
+              disabled={!origin}
+              onClick={() => void copyUrl()}
+              sx={{ whiteSpace: "nowrap" }}
+            >
+              Copy URL
+            </Button>
+          </Stack>
+          <Typography variant="caption" color="text.secondary">
+            Streamable HTTP
+            {requiresToken
+              ? " · Requires a Microsoft Entra API access token."
+              : ""}
+          </Typography>
+          {copyStatus && (
+            <Typography role="status" variant="caption">
+              {copyStatus}
+            </Typography>
+          )}
+        </Stack>
+      </CardContent>
+    </Card>
+  );
+}
 const MCP_PRESETS: Record<ScenarioId, Record<McpCapability, McpPreset[]>> = {
   itsm: {
     readonly: [
@@ -305,7 +371,7 @@ export default function Home() {
   const [entity, setEntity] = useState("tickets");
   const [role, setRole] = useState("DemoEditor");
   const [rows, setRows] = useState<RecordData[]>([]);
-  const [totalCount, setTotalCount] = useState(0);
+  const [totalCount, setTotalCount] = useState<number | null>(null);
   const [pageModel, setPageModel] = useState<GridPaginationModel>({
     page: 0,
     pageSize: 10,
@@ -315,6 +381,7 @@ export default function Home() {
   const [debouncedQuery, setDebouncedQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [loading, setLoading] = useState(false);
+  const [recordError, setRecordError] = useState("");
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [editorOpen, setEditorOpen] = useState(false);
@@ -323,6 +390,7 @@ export default function Home() {
   const [deleteTarget, setDeleteTarget] = useState<RecordData | null>(null);
   const [selectedRecord, setSelectedRecord] = useState<RecordData | null>(null);
   const [activityRows, setActivityRows] = useState<ActivityEvent[]>([]);
+  const [activityDenied, setActivityDenied] = useState(false);
   const [activityCapability, setActivityCapability] = useState("");
   const [activityOutcome, setActivityOutcome] = useState("");
   const [activityQuery, setActivityQuery] = useState("");
@@ -341,9 +409,11 @@ export default function Home() {
   const abortStream = useRef<AbortController | null>(null);
   const isActivity = entity === "mcp-activity";
   const isMcpEditor = entity === "mcp-editor";
-  const mcpEndpoint = API
-    ? `${API}/mcp/${mcpCapability}/${scenario}`
-    : `/api/mcp/${mcpCapability}/${scenario}`;
+  const awaitingSignIn = entraEnabled && (!authReady || !account);
+  const mcpEndpoint = mcpPath(scenario, mcpCapability);
+  const connectionEndpoint = isMcpEditor
+    ? mcpEndpoint
+    : mcpPath(scenario, "readonly");
   const mcpPresets = MCP_PRESETS[scenario][mcpCapability];
   const displayedMcpPreset =
     mcpPresets.find((preset) => preset.id === mcpPreset)?.id ??
@@ -363,74 +433,88 @@ export default function Home() {
     }),
     [entraEnabled, role],
   );
-  const getRequestHeaders = useCallback(async () => {
-    const token = await getAccessToken();
-    return {
-      ...requestHeaders,
-      ...(token ? { Authorization: ["Bearer", token].join(" ") } : {}),
-    };
-  }, [getAccessToken, requestHeaders]);
+  const getRequestHeaders = useCallback(
+    async (forceRefresh = false) => {
+      const token = await getAccessToken(forceRefresh);
+      return {
+        ...requestHeaders,
+        ...(token ? { Authorization: ["Bearer", token].join(" ") } : {}),
+      };
+    },
+    [getAccessToken, requestHeaders],
+  );
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedQuery(query), 300);
     return () => window.clearTimeout(timer);
   }, [query]);
 
-  const loadRecords = useCallback(async () => {
-    if (isActivity || isMcpEditor || (entraEnabled && (!authReady || !account)))
-      return;
-    setLoading(true);
-    setError("");
-    const parameters = new URLSearchParams({
-      page: String(pageModel.page + 1),
-      pageSize: String(pageModel.pageSize),
-    });
-    if (debouncedQuery) parameters.set("q", debouncedQuery);
-    if (statusFilter) {
-      parameters.set(
-        "filterBy",
-        entity === "opportunities" ? "stage" : "status",
-      );
-      parameters.set("filter", statusFilter);
-    }
-    if (sortModel[0]) {
-      parameters.set("sort", sortModel[0].field);
-      parameters.set("order", sortModel[0].sort ?? "asc");
-    }
-    try {
-      const response = await fetch(
-        `${API}/api/v1/${scenario}/${entity}?${parameters}`,
-        { headers: await getRequestHeaders() },
-      );
-      if (!response.ok) throw new Error(await responseMessage(response));
-      const data = (await response.json()) as PageResult;
-      setRows(data.items);
-      setTotalCount(data.totalCount);
-    } catch (reason) {
-      setError(
-        reason instanceof Error
-          ? reason.message
-          : "The service could not be reached.",
-      );
-      setRows([]);
-      setTotalCount(0);
-    } finally {
-      setLoading(false);
-    }
-  }, [
-    debouncedQuery,
-    entity,
-    account,
-    authReady,
-    entraEnabled,
-    getRequestHeaders,
-    isActivity,
-    isMcpEditor,
-    pageModel,
-    scenario,
-    sortModel,
-    statusFilter,
-  ]);
+  const loadRecords = useCallback(
+    async (forceRefresh = false) => {
+      if (isActivity || isMcpEditor || awaitingSignIn) return;
+      setLoading(true);
+      setRecordError("");
+      const parameters = new URLSearchParams({
+        page: String(pageModel.page + 1),
+        pageSize: String(pageModel.pageSize),
+      });
+      if (debouncedQuery) parameters.set("q", debouncedQuery);
+      if (statusFilter) {
+        parameters.set(
+          "filterBy",
+          entity === "opportunities" ? "stage" : "status",
+        );
+        parameters.set("filter", statusFilter);
+      }
+      if (sortModel[0]) {
+        parameters.set("sort", sortModel[0].field);
+        parameters.set("order", sortModel[0].sort ?? "asc");
+      }
+      try {
+        const response = await fetch(
+          `${API}/api/v1/${scenario}/${entity}?${parameters}`,
+          { headers: await getRequestHeaders(forceRefresh) },
+        );
+        if (entraEnabled && response.status === 403) {
+          throw new Error(
+            "Your account is signed in but does not have access to these records. Ask your administrator for the NovaLabMCP DemoViewer role, then retry.",
+          );
+        }
+        if (entraEnabled && response.status === 401) {
+          throw new Error(
+            "The API could not verify your session. Sign out and sign in again.",
+          );
+        }
+        if (!response.ok) throw new Error(await responseMessage(response));
+        const data = (await response.json()) as PageResult;
+        setRows(data.items);
+        setTotalCount(data.totalCount);
+      } catch (reason) {
+        setRecordError(
+          reason instanceof Error
+            ? reason.message
+            : "The service could not be reached.",
+        );
+        setRows([]);
+        setTotalCount(null);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [
+      awaitingSignIn,
+      debouncedQuery,
+      entraEnabled,
+      entity,
+      getRequestHeaders,
+      isActivity,
+      isMcpEditor,
+      pageModel,
+      scenario,
+      sortModel,
+      statusFilter,
+    ],
+  );
 
   useEffect(() => {
     void loadRecords();
@@ -511,6 +595,7 @@ export default function Home() {
     const controller = new AbortController();
     abortStream.current = controller;
     let active = true;
+    setActivityDenied(false);
 
     async function connect() {
       while (active && !controller.signal.aborted) {
@@ -522,6 +607,10 @@ export default function Home() {
               signal: controller.signal,
             },
           );
+          if (history.status === 403) {
+            if (active) setActivityDenied(true);
+            return;
+          }
           if (!history.ok) throw new Error(await responseMessage(history));
           const retained = (await history.json()) as { items: ActivityEvent[] };
           if (active) setActivityRows(retained.items);
@@ -989,13 +1078,6 @@ export default function Home() {
         </AppBar>
 
         <Box sx={{ p: { xs: 2, md: 4 }, maxWidth: 1600, mx: "auto" }}>
-          {entraEnabled && !account && (
-            <Alert severity="info" sx={{ mb: 3 }}>
-              {authReady
-                ? "Sign in with your organization account to access NovaLabMCP."
-                : "Connecting to Microsoft Entra ID…"}
-            </Alert>
-          )}
           {authError && (
             <Alert severity="error" sx={{ mb: 3 }}>
               {authError}
@@ -1033,7 +1115,21 @@ export default function Home() {
             )}
           </Stack>
 
-          {!isActivity && !isMcpEditor && (
+          <McpConnection
+            key={connectionEndpoint}
+            endpoint={connectionEndpoint}
+            requiresToken={entraEnabled}
+          />
+
+          {awaitingSignIn && (
+            <Alert severity="info" sx={{ mb: 3 }}>
+              {authReady
+                ? "Sign in with your organization account to load records and use MCP tools."
+                : "Connecting to Microsoft Entra ID…"}
+            </Alert>
+          )}
+
+          {!awaitingSignIn && !isActivity && !isMcpEditor && (
             <Alert severity="info" icon={false} sx={{ mb: 3 }}>
               <strong>In-memory demo data</strong> — resets when the service
               restarts. Each scenario is isolated; changes made in this browser
@@ -1041,7 +1137,7 @@ export default function Home() {
             </Alert>
           )}
 
-          {isMcpEditor ? (
+          {awaitingSignIn ? null : isMcpEditor ? (
             <Card variant="outlined">
               <CardContent>
                 <Stack spacing={2}>
@@ -1192,6 +1288,12 @@ export default function Home() {
                 </Stack>
               </CardContent>
             </Card>
+          ) : isActivity && activityDenied ? (
+            <Alert severity="warning">
+              The MCP Command Center requires the NovaLabMCP DemoEditor or
+              DemoAdmin role. You can still browse records and use READONLY MCP
+              tools with DemoViewer.
+            </Alert>
           ) : isActivity ? (
             <Card variant="outlined">
               <CardContent>
@@ -1379,7 +1481,7 @@ export default function Home() {
                       RECORDS
                     </Typography>
                     <Typography variant="h5">
-                      {totalCount.toLocaleString()}
+                      {totalCount === null ? "—" : totalCount.toLocaleString()}
                     </Typography>
                     <Typography variant="caption" color="text.secondary">
                       Matching {label(entity).toLowerCase()}
@@ -1482,7 +1584,7 @@ export default function Home() {
                       Clear filters
                     </Button>
                   </Stack>
-                  {error && (
+                  {recordError && (
                     <Alert
                       severity="error"
                       sx={{ mb: 2 }}
@@ -1490,13 +1592,13 @@ export default function Home() {
                         <Button
                           color="inherit"
                           size="small"
-                          onClick={() => void loadRecords()}
+                          onClick={() => void loadRecords(true)}
                         >
                           Retry
                         </Button>
                       }
                     >
-                      {error}
+                      {recordError}
                     </Alert>
                   )}
                   <Box sx={{ height: 560, width: "100%" }}>
@@ -1504,7 +1606,7 @@ export default function Home() {
                       rows={rows}
                       columns={columns}
                       getRowId={(record) => record.id}
-                      rowCount={totalCount}
+                      rowCount={totalCount ?? 0}
                       loading={loading}
                       paginationMode="server"
                       sortingMode="server"
@@ -1518,7 +1620,7 @@ export default function Home() {
                         setSelectedRecord(parameters.row)
                       }
                       localeText={{
-                        noRowsLabel: error
+                        noRowsLabel: recordError
                           ? "Unable to load records"
                           : "No records match these filters.",
                       }}
