@@ -8,6 +8,11 @@ servers. Each capability/scenario is a separate endpoint:
 | READONLY | `/mcp/readonly/itsm` | `/mcp/readonly/crm` | `/mcp/readonly/projects` |
 | READWRITE | `/mcp/readwrite/itsm` | `/mcp/readwrite/crm` | `/mcp/readwrite/projects` |
 
+The frontend's **MCP connection** card shows a copyable absolute URL. It
+defaults to READONLY for the active scenario; in **MCP Editor**, it follows
+the selected capability. In Azure, this URL uses the frontend's
+`/api/mcp/...` proxy and still requires an Entra API bearer token.
+
 `tools/list` returns only the registered catalog for that endpoint. Names are
 prefixed `readonly_itsm_`/`readwrite_itsm_`,
 `readonly_crm_`/`readwrite_crm_`, or

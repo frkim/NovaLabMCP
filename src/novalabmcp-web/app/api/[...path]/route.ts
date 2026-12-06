@@ -15,8 +15,7 @@ async function forward(request: Request, context: RouteContext) {
   const isMcpRequest = path[0] === "mcp";
   if (
     isMcpRequest &&
-    (request.method !== "POST" ||
-      path.length !== 3 ||
+    (path.length !== 3 ||
       !["readonly", "readwrite"].includes(path[1]) ||
       !["itsm", "crm", "projects"].includes(path[2]))
   ) {
@@ -24,6 +23,9 @@ async function forward(request: Request, context: RouteContext) {
       { title: "The MCP endpoint was not found." },
       { status: 404 },
     );
+  }
+  if (isMcpRequest && request.method !== "POST") {
+    return new Response(null, { status: 405, headers: { Allow: "POST" } });
   }
 
   const incoming = new URL(request.url);

@@ -26,7 +26,7 @@ type AuthContextValue = {
   account: AccountInfo | null;
   roles: string[];
   error: string;
-  getAccessToken: () => Promise<string | null>;
+  getAccessToken: (forceRefresh?: boolean) => Promise<string | null>;
   signIn: () => Promise<void>;
   signOut: () => Promise<void>;
 };
@@ -112,39 +112,44 @@ export function Providers({
     await instance.logoutRedirect({ account });
   }, [account, instance]);
 
-  const getAccessToken = useCallback(async () => {
-    if (!authEnabled || !instance || !account) return null;
-    try {
-      const result = await instance.acquireTokenSilent({
-        account,
-        scopes: [apiScope],
-      });
-      const encodedClaims = result.accessToken
-        .split(".")[1]
-        .replaceAll("-", "+")
-        .replaceAll("_", "/");
-      const claims = JSON.parse(
-        window.atob(
-          encodedClaims.padEnd(Math.ceil(encodedClaims.length / 4) * 4, "="),
-        ),
-      ) as { roles?: unknown };
-      setRoles(
-        Array.isArray(claims.roles)
-          ? claims.roles.filter(
-              (claim): claim is string => typeof claim === "string",
-            )
-          : [],
-      );
-      return result.accessToken;
-    } catch (reason) {
-      setAuthError(
-        reason instanceof Error
-          ? reason.message
-          : "A valid API access token is required. Sign in again.",
-      );
-      throw reason;
-    }
-  }, [account, instance]);
+  const getAccessToken = useCallback(
+    async (forceRefresh = false) => {
+      if (!authEnabled || !instance || !account) return null;
+      try {
+        const result = await instance.acquireTokenSilent({
+          account,
+          scopes: [apiScope],
+          forceRefresh,
+        });
+        const encodedClaims = result.accessToken
+          .split(".")[1]
+          .replaceAll("-", "+")
+          .replaceAll("_", "/");
+        const claims = JSON.parse(
+          window.atob(
+            encodedClaims.padEnd(Math.ceil(encodedClaims.length / 4) * 4, "="),
+          ),
+        ) as { roles?: unknown };
+        setRoles(
+          Array.isArray(claims.roles)
+            ? claims.roles.filter(
+                (claim): claim is string => typeof claim === "string",
+              )
+            : [],
+        );
+        setAuthError("");
+        return result.accessToken;
+      } catch (reason) {
+        setAuthError(
+          reason instanceof Error
+            ? reason.message
+            : "A valid API access token is required. Sign in again.",
+        );
+        throw reason;
+      }
+    },
+    [account, instance],
+  );
 
   useEffect(() => {
     const savedMode = window.localStorage.getItem("novalabmcp-theme");
