@@ -25,6 +25,9 @@ param authAuthority string
 @description('Microsoft Entra API audience configured for the backend.')
 param authAudience string
 
+@description('Expose a separate, read-only sample dataset to anonymous REST requests.')
+param allowAnonymousRead bool = false
+
 var containerEnvironmentName = '${environmentName}-aca'
 var apiIdentityName = '${environmentName}-api-pull'
 var webIdentityName = '${environmentName}-web-pull'
@@ -94,6 +97,10 @@ resource api 'Microsoft.App/containerApps@2024-03-01' = {
             {
               name: 'NOVALABMCP_DEMO_AUTH_ENABLED'
               value: 'false'
+            }
+            {
+              name: 'NOVALABMCP_ALLOW_ANONYMOUS_READ'
+              value: string(allowAnonymousRead)
             }
             {
               name: 'NOVALABMCP_AUTHORITY'

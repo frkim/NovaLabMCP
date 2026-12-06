@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 using ModelContextProtocol.AspNetCore;
@@ -17,6 +18,7 @@ builder.Services.AddCors(options => options.AddDefaultPolicy(policy =>
         .AllowAnyMethod()));
 
 var demoAuthEnabled = builder.Configuration.GetValue<bool>("NOVALABMCP_DEMO_AUTH_ENABLED");
+var allowAnonymousRead = builder.Configuration.GetValue<bool>("NOVALABMCP_ALLOW_ANONYMOUS_READ");
 var authority = builder.Configuration["NOVALABMCP_AUTHORITY"];
 var audience = builder.Configuration["NOVALABMCP_AUDIENCE"];
 if (demoAuthEnabled && !builder.Environment.IsDevelopment())
@@ -48,6 +50,8 @@ if (!demoAuthEnabled)
 builder.Services.AddAuthorization();
 
 var store = new ScenarioStore();
+// Anonymous readers must never see changes made by signed-in users.
+var anonymousStore = allowAnonymousRead ? new ScenarioStore() : null;
 var activity = new McpActivityBuffer(builder.Configuration.GetValue("NOVALABMCP_MCP_LOG_CAPACITY", 2000));
 builder.Services.AddSingleton(store);
 builder.Services.AddSingleton(activity);
@@ -118,11 +122,12 @@ api.MapGet("/mcp/catalog/{capability}/{scenario}", (string capability, string sc
 .WithName("GetMcpCatalog")
 .WithSummary("Returns the distinct MCP tool names registered for a capability endpoint.");
 
-api.MapGet("/{scenario}/{entity}", (HttpContext context, string scenario, string entity) =>
+var listRecords = api.MapGet("/{scenario}/{entity}", (HttpContext context, string scenario, string entity) =>
 {
-    if (!Authorized(context.User, "DemoViewer"))
+    var readStore = SelectReadStore(context);
+    if (readStore is null)
     {
-        return Results.Forbid();
+        return DenyRecordRead(context);
     }
 
     try
@@ -131,7 +136,7 @@ api.MapGet("/{scenario}/{entity}", (HttpContext context, string scenario, string
         var pageSize = int.TryParse(context.Request.Query["pageSize"], out var parsedSize) ? parsedSize : 10;
         var filter = context.Request.Query["filter"].FirstOrDefault();
         var filterBy = context.Request.Query["filterBy"].FirstOrDefault();
-        return Results.Ok(store.List(scenario, entity, page, pageSize, context.Request.Query["q"], context.Request.Query["sort"],
+        return Results.Ok(readStore.List(scenario, entity, page, pageSize, context.Request.Query["q"], context.Request.Query["sort"],
             context.Request.Query["order"], filterBy, filter));
     }
     catch (KeyNotFoundException)
@@ -146,16 +151,17 @@ api.MapGet("/{scenario}/{entity}", (HttpContext context, string scenario, string
 .WithName("ListRecords")
 .WithSummary("Returns a validated, searchable, sortable, paginated entity collection.");
 
-api.MapGet("/{scenario}/{entity}/{id}", (HttpContext context, string scenario, string entity, string id) =>
+var getRecord = api.MapGet("/{scenario}/{entity}/{id}", (HttpContext context, string scenario, string entity, string id) =>
 {
-    if (!Authorized(context.User, "DemoViewer"))
+    var readStore = SelectReadStore(context);
+    if (readStore is null)
     {
-        return Results.Forbid();
+        return DenyRecordRead(context);
     }
 
     try
     {
-        return store.Get(scenario, entity, id) is { } record ? Results.Ok(record) : Results.NotFound();
+        return readStore.Get(scenario, entity, id) is { } record ? Results.Ok(record) : Results.NotFound();
     }
     catch (KeyNotFoundException)
     {
@@ -164,6 +170,32 @@ api.MapGet("/{scenario}/{entity}/{id}", (HttpContext context, string scenario, s
 })
 .WithName("GetRecord")
 .WithSummary("Returns one entity record.");
+
+if (allowAnonymousRead)
+{
+    listRecords.AllowAnonymous();
+    getRecord.AllowAnonymous();
+}
+
+ScenarioStore? SelectReadStore(HttpContext context)
+{
+    if (allowAnonymousRead)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+    }
+
+    if (Authorized(context.User, "DemoViewer"))
+    {
+        return store;
+    }
+
+    return context.User.Identity?.IsAuthenticated != true && !context.Request.Headers.ContainsKey("Authorization")
+        ? anonymousStore
+        : null;
+}
+
+static IResult DenyRecordRead(HttpContext context) =>
+    context.User.Identity?.IsAuthenticated == true ? Results.Forbid() : Results.Challenge();
 
 api.MapPost("/{scenario}/{entity}", async (HttpContext context, string scenario, string entity) =>
 {
@@ -350,7 +382,7 @@ MapMcpEndpoint<ProjectReadWriteTools>(app, "/mcp/readwrite/projects", store, act
 
 app.Run();
 
-static void MapMcpEndpoint<TTools>(WebApplication app, string path, ScenarioStore store, McpActivityBuffer activity)
+void MapMcpEndpoint<TTools>(WebApplication app, string path, ScenarioStore store, McpActivityBuffer activity)
     where TTools : class
 {
     var mcpBuilder = WebApplication.CreateBuilder();
@@ -384,6 +416,12 @@ static void MapMcpEndpoint<TTools>(WebApplication app, string path, ScenarioStor
 
     app.Map(path, branch => branch.Run(async context =>
     {
+        if (!demoAuthEnabled && context.User.Identity?.IsAuthenticated != true)
+        {
+            await context.ChallengeAsync();
+            return;
+        }
+
         using var scope = mcpApp.Services.CreateScope();
         context.RequestServices = scope.ServiceProvider;
         await pipeline(context);
