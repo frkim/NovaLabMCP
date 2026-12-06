@@ -104,6 +104,9 @@ as MCP commands.
 
 ## Deployment
 
+Dependency installs use approved package sources. See the
+[package-feed standard](https://github.com/frkim/ai-coding-standards/blob/main/standards/development/package-feeds.md).
+
 Azure Container Apps infrastructure is deployed through GitHub Actions using
 the `AZURE_CREDENTIALS` environment secret. See
 [deployment instructions](docs/deployment.md) for the required Azure/GitHub
