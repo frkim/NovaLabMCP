@@ -57,22 +57,24 @@ availability: deployments and restarts reset in-memory records and activity.
    Allow `DemoViewer` for both users and applications, and assign that app
    role to the deployment service principal for the smoke test.
 5. Configure reviewers or deployment branch restrictions on the `production`
-   GitHub environment as appropriate. For repeat deployments, set these as
-   environment variables. For a one-off deployment, enter the same values
-   as workflow inputs; no variable-editing permissions are required.
+   GitHub environment as appropriate. Store deployment settings under
+   **Settings > Environments > production > Environment variables**.
+   The workflow reads these values directly; its dispatch dialog only exposes
+   the deployment checkbox and GitHub's branch selector.
 
-   | Environment variable | Workflow input | Value |
-   | --- | --- | --- |
-   | `AZURE_RESOURCE_GROUP` | `resource_group` | Resource group used for bootstrap |
-   | `NOVALABMCP_ENVIRONMENT_NAME` | `environment_name` | Bootstrap resource prefix |
-   | `NOVALABMCP_REGISTRY_NAME` | `registry_name` | Bootstrapped registry name, without hostname suffix |
-   | `ENTRA_CLIENT_ID` | `entra_client_id` | SPA application (client) ID |
-   | `ENTRA_API_AUDIENCE` | `entra_api_audience` | API application (client) ID |
-   | `ENTRA_API_SCOPE` | `entra_api_scope` | Full delegated scope, e.g. `api://<api-client-id>/access_as_user` |
+   | Environment variable | Value |
+   | --- | --- |
+   | `AZURE_RESOURCE_GROUP` | Resource group used for bootstrap |
+   | `NOVALABMCP_ENVIRONMENT_NAME` | Bootstrap resource prefix |
+   | `NOVALABMCP_REGISTRY_NAME` | Bootstrapped registry name, without hostname suffix |
+   | `ENTRA_CLIENT_ID` | SPA application (client) ID |
+   | `ENTRA_API_AUDIENCE` | API application (client) ID |
+   | `ENTRA_API_SCOPE` | Full delegated scope, e.g. `api://<api-client-id>/access_as_user` |
+   | `NOVALABMCP_ALLOW_ANONYMOUS_READ` | `true` or `false`; defaults to `true` when unset |
 
-   Inputs override environment variables when supplied. The workflow derives
-   the tenant and authority from Azure sign-in and the frontend origin from
-   the Container Apps environment. Never pass secrets as workflow inputs.
+   The workflow derives the tenant and authority from Azure sign-in and the
+   frontend origin from the Container Apps environment. Keep credentials in
+   GitHub Actions secrets, not variables.
 
 ## Deploy and verify
 
@@ -102,8 +104,7 @@ change, retry the data load to refresh the token, or sign out and back in.
 The API defaults to anonymous sample-data reads when
 `NOVALABMCP_ALLOW_ANONYMOUS_READ` is unset; explicitly set it to `false` to
 disable them. GitHub deployments and Bicep also default to `true`; set the
-GitHub `production` environment variable to `false` or choose
-`allow_anonymous_read=false` for a deployment to disable them.
+GitHub `production` environment variable to `false` to disable them on deployment.
 Anonymous visitors can list and open only the original sample records. Their
 view never includes changes made by signed-in users. Writes, resets, MCP, and
 activity still require sign-in and their usual permissions.

@@ -12,32 +12,6 @@ on:
         type: boolean
         required: true
         default: false
-      resource_group:
-        description: Azure resource group (overrides AZURE_RESOURCE_GROUP)
-        type: string
-      environment_name:
-        description: Bootstrap prefix (overrides NOVALABMCP_ENVIRONMENT_NAME)
-        type: string
-      registry_name:
-        description: Azure Container Registry name (overrides NOVALABMCP_REGISTRY_NAME)
-        type: string
-      entra_client_id:
-        description: Entra SPA application ID (overrides ENTRA_CLIENT_ID)
-        type: string
-      entra_api_scope:
-        description: Entra delegated API scope (overrides ENTRA_API_SCOPE)
-        type: string
-      entra_api_audience:
-        description: Entra API application ID (overrides ENTRA_API_AUDIENCE)
-        type: string
-      allow_anonymous_read:
-        description: Anonymous sample-data access (overrides NOVALABMCP_ALLOW_ANONYMOUS_READ)
-        type: choice
-        default: inherit
-        options:
-          - inherit
-          - 'false'
-          - 'true'
 
 permissions:
   contents: read
@@ -158,13 +132,13 @@ jobs:
       group: novalabmcp-production
       cancel-in-progress: false
     env:
-      RESOURCE_GROUP: ${{ inputs.resource_group || vars.AZURE_RESOURCE_GROUP }}
-      ENVIRONMENT_NAME: ${{ inputs.environment_name || vars.NOVALABMCP_ENVIRONMENT_NAME }}
-      REGISTRY_NAME: ${{ inputs.registry_name || vars.NOVALABMCP_REGISTRY_NAME }}
-      CLIENT_ID: ${{ inputs.entra_client_id || vars.ENTRA_CLIENT_ID }}
-      API_SCOPE: ${{ inputs.entra_api_scope || vars.ENTRA_API_SCOPE }}
-      AUDIENCE: ${{ inputs.entra_api_audience || vars.ENTRA_API_AUDIENCE }}
-      ALLOW_ANONYMOUS_READ: ${{ (inputs.allow_anonymous_read != 'inherit' && inputs.allow_anonymous_read) || vars.NOVALABMCP_ALLOW_ANONYMOUS_READ || 'true' }}
+      RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+      ENVIRONMENT_NAME: ${{ vars.NOVALABMCP_ENVIRONMENT_NAME }}
+      REGISTRY_NAME: ${{ vars.NOVALABMCP_REGISTRY_NAME }}
+      CLIENT_ID: ${{ vars.ENTRA_CLIENT_ID }}
+      API_SCOPE: ${{ vars.ENTRA_API_SCOPE }}
+      AUDIENCE: ${{ vars.ENTRA_API_AUDIENCE }}
+      ALLOW_ANONYMOUS_READ: ${{ vars.NOVALABMCP_ALLOW_ANONYMOUS_READ || 'true' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Check deployment settings
