@@ -23,6 +23,14 @@ import {
   Select,
   Snackbar,
   Stack,
+  Tab,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  Tabs,
   TextField,
   Toolbar,
   Tooltip,
@@ -35,7 +43,14 @@ import {
   type GridPaginationModel,
   type GridSortModel,
 } from "@mui/x-data-grid";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useAuth } from "./providers";
 
 type ScenarioId = "itsm" | "crm" | "projects";
@@ -294,6 +309,59 @@ function valueText(value: unknown): string {
   return String(value);
 }
 
+function detailValue(value: unknown): string {
+  return typeof value === "string"
+    ? value
+    : (JSON.stringify(value, null, 2) ?? "undefined");
+}
+
+function HighlightedJson({ value }: { value: RecordData }) {
+  const json = JSON.stringify(value, null, 2);
+  const tokens = json.matchAll(
+    /"(?:\\.|[^"\\])*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|\b(?:true|false|null)\b/g,
+  );
+  const highlighted: ReactNode[] = [];
+  let end = 0;
+  for (const token of tokens) {
+    const part = token[0];
+    highlighted.push(json.slice(end, token.index));
+    end = token.index + part.length;
+    const isKey = part.startsWith('"') && json.slice(end).startsWith(":");
+    const color = isKey
+      ? "primary.main"
+      : part.startsWith('"')
+        ? "success.main"
+        : "secondary.main";
+    highlighted.push(
+      <Box
+        component="span"
+        key={token.index}
+        sx={{ color, fontWeight: isKey ? 700 : 600 }}
+      >
+        {part}
+      </Box>,
+    );
+  }
+  highlighted.push(json.slice(end));
+
+  return (
+    <Box
+      component="pre"
+      sx={{
+        whiteSpace: "pre-wrap",
+        overflowWrap: "anywhere",
+        p: 2,
+        m: 0,
+        bgcolor: "action.hover",
+        borderRadius: 2,
+        fontFamily: "monospace",
+      }}
+    >
+      {highlighted}
+    </Box>
+  );
+}
+
 function recordTitle(record: RecordData | null) {
   if (!record) return "Record";
   return valueText(
@@ -389,6 +457,7 @@ export default function Home() {
   const [draft, setDraft] = useState('{\n  "name": ""\n}');
   const [deleteTarget, setDeleteTarget] = useState<RecordData | null>(null);
   const [selectedRecord, setSelectedRecord] = useState<RecordData | null>(null);
+  const [detailTab, setDetailTab] = useState<"data" | "json">("data");
   const [activityRows, setActivityRows] = useState<ActivityEvent[]>([]);
   const [activityDenied, setActivityDenied] = useState(false);
   const [activityCapability, setActivityCapability] = useState("");
@@ -741,6 +810,11 @@ export default function Home() {
     setEditing(record);
     setDraft(JSON.stringify(record, null, 2));
     setEditorOpen(true);
+  }
+
+  function openDetails(record: RecordData) {
+    setDetailTab("data");
+    setSelectedRecord(record);
   }
 
   async function saveRecord() {
@@ -1415,7 +1489,7 @@ export default function Home() {
                           <tr
                             key={item.id}
                             onClick={() =>
-                              setSelectedRecord(item as unknown as RecordData)
+                              openDetails(item as unknown as RecordData)
                             }
                           >
                             <td>
@@ -1616,9 +1690,7 @@ export default function Home() {
                       sortModel={sortModel}
                       pageSizeOptions={[10, 25, 50]}
                       disableRowSelectionOnClick
-                      onRowClick={(parameters) =>
-                        setSelectedRecord(parameters.row)
-                      }
+                      onRowClick={(parameters) => openDetails(parameters.row)}
                       localeText={{
                         noRowsLabel: recordError
                           ? "Unable to load records"
@@ -1736,20 +1808,80 @@ export default function Home() {
           {isActivity ? "MCP activity details" : recordTitle(selectedRecord)}
         </DialogTitle>
         <DialogContent>
-          {selectedRecord && (
-            <Box
-              component="pre"
-              sx={{
-                whiteSpace: "pre-wrap",
-                overflowWrap: "anywhere",
-                p: 2,
-                bgcolor: "action.hover",
-                borderRadius: 2,
-              }}
-            >
-              {JSON.stringify(selectedRecord, null, 2)}
-            </Box>
-          )}
+          <Tabs
+            value={detailTab}
+            onChange={(_, value: "data" | "json") => setDetailTab(value)}
+            aria-label="Record details view"
+            sx={{ mb: 2 }}
+          >
+            <Tab
+              label="Data"
+              value="data"
+              id="details-tab-data"
+              aria-controls="details-panel-data"
+            />
+            <Tab
+              label="JSON"
+              value="json"
+              id="details-tab-json"
+              aria-controls="details-panel-json"
+            />
+          </Tabs>
+          <Box
+            role="tabpanel"
+            id="details-panel-data"
+            aria-labelledby="details-tab-data"
+            hidden={detailTab !== "data"}
+          >
+            {selectedRecord && detailTab === "data" && (
+              <TableContainer>
+                <Table size="small" aria-label="Record properties">
+                  <TableHead>
+                    <TableRow>
+                      <TableCell>Property</TableCell>
+                      <TableCell>Value</TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {Object.entries(selectedRecord).map(([field, value]) => (
+                      <TableRow key={field}>
+                        <TableCell
+                          component="th"
+                          scope="row"
+                          sx={{ verticalAlign: "top", width: "30%" }}
+                        >
+                          {field}
+                        </TableCell>
+                        <TableCell>
+                          <TextField
+                            fullWidth
+                            size="small"
+                            multiline
+                            maxRows={8}
+                            value={detailValue(value)}
+                            slotProps={{
+                              input: { readOnly: true },
+                              htmlInput: { "aria-label": `${field} value` },
+                            }}
+                          />
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+            )}
+          </Box>
+          <Box
+            role="tabpanel"
+            id="details-panel-json"
+            aria-labelledby="details-tab-json"
+            hidden={detailTab !== "json"}
+          >
+            {selectedRecord && detailTab === "json" && (
+              <HighlightedJson value={selectedRecord} />
+            )}
+          </Box>
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setSelectedRecord(null)}>Close</Button>
