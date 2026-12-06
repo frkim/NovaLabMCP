@@ -51,7 +51,9 @@ import {
   useRef,
   useState,
 } from "react";
-import { useAuth } from "./providers";
+import McpResultDisplay from "./McpResultDisplay";
+import { useAuth, useSettings, useThemePreference } from "./providers";
+import { SettingsMenu } from "./settings-menu";
 
 type ScenarioId = "itsm" | "crm" | "projects";
 type RecordData = Record<string, unknown> & { id: string };
@@ -90,8 +92,6 @@ const API = (
   process.env.NEXT_PUBLIC_API_URL ??
   (process.env.NODE_ENV === "development" ? "http://localhost:5290" : "")
 ).replace(/\/+$/, "");
-const allowAnonymousRead =
-  process.env.NEXT_PUBLIC_NOVALABMCP_ALLOW_ANONYMOUS_READ === "true";
 const SCENARIOS: Record<
   ScenarioId,
   { label: string; caption: string; entities: string[] }
@@ -427,6 +427,8 @@ async function responseMessage(response: Response) {
 
 export default function Home() {
   const theme = useTheme();
+  const { setPreference } = useThemePreference();
+  const { settings, error: settingsError } = useSettings();
   const {
     enabled: entraEnabled,
     ready: authReady,
@@ -484,7 +486,8 @@ export default function Home() {
   const abortRecords = useRef<AbortController | null>(null);
   const isActivity = entity === "mcp-activity";
   const isMcpEditor = entity === "mcp-editor";
-  const isAnonymous = entraEnabled && allowAnonymousRead && !account;
+  const isAnonymous =
+    entraEnabled && settings?.anonymousConnectionEnabled === true && !account;
   const awaitingSignIn =
     entraEnabled &&
     (!authReady || (!account && (!isAnonymous || isActivity || isMcpEditor)));
@@ -921,8 +924,7 @@ export default function Home() {
 
   function setThemeMode() {
     const mode = theme.palette.mode === "dark" ? "light" : "dark";
-    window.localStorage.setItem("novalabmcp-theme", mode);
-    window.location.reload();
+    setPreference(mode);
   }
 
   async function copyEvent(item: ActivityEvent) {
@@ -1172,10 +1174,19 @@ export default function Home() {
                 <span>{theme.palette.mode === "dark" ? "☀" : "◐"}</span>
               </IconButton>
             </Tooltip>
+            <SettingsMenu
+              canAdmin={canAdmin}
+              getRequestHeaders={getRequestHeaders}
+            />
           </Toolbar>
         </AppBar>
 
         <Box sx={{ p: { xs: 2, md: 4 }, maxWidth: 1600, mx: "auto" }}>
+          {settingsError && (
+            <Alert severity="error" sx={{ mb: 3 }}>
+              Settings could not be loaded: {settingsError}
+            </Alert>
+          )}
           {authError && (
             <Alert severity="error" sx={{ mb: 3 }}>
               {authError}
@@ -1373,26 +1384,7 @@ export default function Home() {
                     {mcpLoading && <CircularProgress size={18} />}
                   </Stack>
                   {mcpResult && (
-                    <Box>
-                      <Typography variant="subtitle2" sx={{ mb: 1 }}>
-                        MCP response
-                      </Typography>
-                      <Box
-                        component="pre"
-                        sx={{
-                          whiteSpace: "pre-wrap",
-                          overflowWrap: "anywhere",
-                          p: 2,
-                          m: 0,
-                          bgcolor: "action.hover",
-                          borderRadius: 2,
-                          maxHeight: 480,
-                          overflow: "auto",
-                        }}
-                      >
-                        {mcpResult}
-                      </Box>
-                    </Box>
+                    <McpResultDisplay result={JSON.parse(mcpResult)} />
                   )}
                 </Stack>
               </CardContent>

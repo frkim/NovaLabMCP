@@ -164,7 +164,7 @@ jobs:
       CLIENT_ID: ${{ inputs.entra_client_id || vars.ENTRA_CLIENT_ID }}
       API_SCOPE: ${{ inputs.entra_api_scope || vars.ENTRA_API_SCOPE }}
       AUDIENCE: ${{ inputs.entra_api_audience || vars.ENTRA_API_AUDIENCE }}
-      ALLOW_ANONYMOUS_READ: ${{ (inputs.allow_anonymous_read != 'inherit' && inputs.allow_anonymous_read) || vars.NOVALABMCP_ALLOW_ANONYMOUS_READ || 'false' }}
+      ALLOW_ANONYMOUS_READ: ${{ (inputs.allow_anonymous_read != 'inherit' && inputs.allow_anonymous_read) || vars.NOVALABMCP_ALLOW_ANONYMOUS_READ || 'true' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Check deployment settings
@@ -220,7 +220,6 @@ jobs:
             --build-arg "NEXT_PUBLIC_ENTRA_CLIENT_ID=${CLIENT_ID}" \
             --build-arg "NEXT_PUBLIC_ENTRA_TENANT_ID=${TENANT_ID}" \
             --build-arg "NEXT_PUBLIC_ENTRA_API_SCOPE=${API_SCOPE}" \
-            --build-arg "NEXT_PUBLIC_NOVALABMCP_ALLOW_ANONYMOUS_READ=${ALLOW_ANONYMOUS_READ}" \
             --tag "$web_tag" src/novalabmcp-web
           api_digest="$(az acr repository show --name "$REGISTRY_NAME" --image "novalabmcp-api:${GITHUB_SHA}" --query digest --output tsv)"
           web_digest="$(az acr repository show --name "$REGISTRY_NAME" --image "novalabmcp-web:${GITHUB_SHA}" --query digest --output tsv)"
