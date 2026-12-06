@@ -99,6 +99,16 @@ For browser access, assign each intended user the API's `DemoViewer` role
 Successful Entra sign-in alone does not grant access to records. After a role
 change, retry the data load to refresh the token, or sign out and back in.
 
+To let visitors browse without signing in, set `NOVALABMCP_ALLOW_ANONYMOUS_READ`
+to `true` in the GitHub `production` environment and redeploy. For a single
+deployment, choose `allow_anonymous_read=true` (or `false` to override an
+enabled environment). The default is `false`. Anonymous visitors can list and
+open the original sample records in all three scenarios. Their view never
+includes changes made by signed-in users. Writes, resets, MCP, and activity
+still require sign-in and their usual permissions. To configure a deployment
+outside GitHub Actions, set `NOVALABMCP_ALLOW_ANONYMOUS_READ=true` on the API
+and `NEXT_PUBLIC_NOVALABMCP_ALLOW_ANONYMOUS_READ=true` when building the web app.
+
 The smoke check requires the deployment principal to be assigned the API's
 `DemoViewer` app role. Authentication configuration must be valid; deployment
 is considered failed if any health or access check fails. Do not deploy from an

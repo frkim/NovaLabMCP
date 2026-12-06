@@ -75,6 +75,8 @@ const API = (
   process.env.NEXT_PUBLIC_API_URL ??
   (process.env.NODE_ENV === "development" ? "http://localhost:5290" : "")
 ).replace(/\/+$/, "");
+const allowAnonymousRead =
+  process.env.NEXT_PUBLIC_NOVALABMCP_ALLOW_ANONYMOUS_READ === "true";
 const SCENARIOS: Record<
   ScenarioId,
   { label: string; caption: string; entities: string[] }
@@ -367,8 +369,10 @@ export default function Home() {
     signIn,
     signOut,
   } = useAuth();
-  const [scenario, setScenario] = useState<ScenarioId>("itsm");
-  const [entity, setEntity] = useState("tickets");
+  const [{ scenario, entity }, setView] = useState<{
+    scenario: ScenarioId;
+    entity: string;
+  }>({ scenario: "itsm", entity: "tickets" });
   const [role, setRole] = useState("DemoEditor");
   const [rows, setRows] = useState<RecordData[]>([]);
   const [totalCount, setTotalCount] = useState<number | null>(null);
@@ -382,6 +386,7 @@ export default function Home() {
   const [statusFilter, setStatusFilter] = useState("");
   const [loading, setLoading] = useState(false);
   const [recordError, setRecordError] = useState("");
+  const [recordRefresh, setRecordRefresh] = useState(0);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [editorOpen, setEditorOpen] = useState(false);
@@ -407,9 +412,13 @@ export default function Home() {
   const [streamStatus, setStreamStatus] = useState("Connecting");
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const abortStream = useRef<AbortController | null>(null);
+  const abortRecords = useRef<AbortController | null>(null);
   const isActivity = entity === "mcp-activity";
   const isMcpEditor = entity === "mcp-editor";
-  const awaitingSignIn = entraEnabled && (!authReady || !account);
+  const isAnonymous = entraEnabled && allowAnonymousRead && !account;
+  const awaitingSignIn =
+    entraEnabled &&
+    (!authReady || (!account && (!isAnonymous || isActivity || isMcpEditor)));
   const mcpEndpoint = mcpPath(scenario, mcpCapability);
   const connectionEndpoint = isMcpEditor
     ? mcpEndpoint
@@ -452,6 +461,10 @@ export default function Home() {
   const loadRecords = useCallback(
     async (forceRefresh = false) => {
       if (isActivity || isMcpEditor || awaitingSignIn) return;
+      abortRecords.current?.abort();
+      const controller = new AbortController();
+      abortRecords.current = controller;
+      const { signal } = controller;
       setLoading(true);
       setRecordError("");
       const parameters = new URLSearchParams({
@@ -471,9 +484,11 @@ export default function Home() {
         parameters.set("order", sortModel[0].sort ?? "asc");
       }
       try {
+        const headers = await getRequestHeaders(forceRefresh);
+        if (signal.aborted) return;
         const response = await fetch(
           `${API}/api/v1/${scenario}/${entity}?${parameters}`,
-          { headers: await getRequestHeaders(forceRefresh) },
+          { headers, signal },
         );
         if (entraEnabled && response.status === 403) {
           throw new Error(
@@ -487,9 +502,11 @@ export default function Home() {
         }
         if (!response.ok) throw new Error(await responseMessage(response));
         const data = (await response.json()) as PageResult;
+        if (signal.aborted) return;
         setRows(data.items);
         setTotalCount(data.totalCount);
       } catch (reason) {
+        if (signal.aborted) return;
         setRecordError(
           reason instanceof Error
             ? reason.message
@@ -498,7 +515,7 @@ export default function Home() {
         setRows([]);
         setTotalCount(null);
       } finally {
-        setLoading(false);
+        if (!signal.aborted) setLoading(false);
       }
     },
     [
@@ -516,9 +533,15 @@ export default function Home() {
     ],
   );
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Successful mutations reload the current view.
   useEffect(() => {
+    if (isActivity || isMcpEditor || awaitingSignIn) {
+      setLoading(false);
+      return;
+    }
     void loadRecords();
-  }, [loadRecords]);
+    return () => abortRecords.current?.abort();
+  }, [awaitingSignIn, isActivity, isMcpEditor, loadRecords, recordRefresh]);
 
   useEffect(() => {
     const preset = MCP_PRESETS[scenario][mcpCapability][0];
@@ -576,15 +599,28 @@ export default function Home() {
     mcpEndpoint,
   ]);
 
-  useEffect(() => {
-    setEntity((current) =>
-      current === "mcp-editor" ? current : SCENARIOS[scenario].entities[0],
-    );
+  function navigate(nextScenario: ScenarioId, nextEntity: string) {
+    setMobileNavOpen(false);
+    if (scenario === nextScenario && entity === nextEntity) return;
+    abortRecords.current?.abort();
+    setView({ scenario: nextScenario, entity: nextEntity });
+    setRows([]);
+    setTotalCount(null);
+    setRecordError("");
     setPageModel({ page: 0, pageSize: 10 });
     setSortModel([]);
     setStatusFilter("");
     setSelectedRecord(null);
-  }, [scenario]);
+  }
+
+  function changeScenario(nextScenario: ScenarioId) {
+    navigate(
+      nextScenario,
+      scenario === nextScenario || isMcpEditor
+        ? entity
+        : SCENARIOS[nextScenario].entities[0],
+    );
+  }
 
   useEffect(() => {
     if (!isActivity || (entraEnabled && (!authReady || !account))) {
@@ -757,7 +793,7 @@ export default function Home() {
       if (!response.ok) throw new Error(await responseMessage(response));
       setEditorOpen(false);
       setSuccess(editing ? "Record updated." : "Record created.");
-      await loadRecords();
+      setRecordRefresh((current) => current + 1);
     } catch (reason) {
       setError(
         reason instanceof Error
@@ -780,7 +816,7 @@ export default function Home() {
       if (!response.ok) throw new Error(await responseMessage(response));
       setDeleteTarget(null);
       setSuccess("Record deleted.");
-      await loadRecords();
+      setRecordRefresh((current) => current + 1);
     } catch (reason) {
       setDeleteTarget(null);
       setError(
@@ -799,7 +835,7 @@ export default function Home() {
       });
       if (!response.ok) throw new Error(await responseMessage(response));
       setSuccess("Seed data and MCP activity were reset.");
-      await loadRecords();
+      setRecordRefresh((current) => current + 1);
     } catch (reason) {
       setError(
         reason instanceof Error
@@ -896,10 +932,7 @@ export default function Home() {
       {Object.entries(SCENARIOS).map(([id, value]) => (
         <Button
           key={id}
-          onClick={() => {
-            setScenario(id as ScenarioId);
-            setMobileNavOpen(false);
-          }}
+          onClick={() => changeScenario(id as ScenarioId)}
           variant={scenario === id && !isActivity ? "contained" : "text"}
           color={scenario === id ? "primary" : "inherit"}
           sx={{ justifyContent: "flex-start", mb: 0.5, px: 1.5 }}
@@ -919,12 +952,7 @@ export default function Home() {
         {SCENARIOS[scenario].entities.map((item) => (
           <Button
             key={item}
-            onClick={() => {
-              setEntity(item);
-              setPageModel({ page: 0, pageSize: 10 });
-              setSelectedRecord(null);
-              setMobileNavOpen(false);
-            }}
+            onClick={() => navigate(scenario, item)}
             variant={entity === item ? "contained" : "text"}
             color={entity === item ? "primary" : "inherit"}
             sx={{
@@ -940,9 +968,8 @@ export default function Home() {
       </Box>
       <Button
         onClick={() => {
-          setEntity("mcp-activity");
-          setActivityRows([]);
-          setMobileNavOpen(false);
+          if (!isActivity) setActivityRows([]);
+          navigate(scenario, "mcp-activity");
         }}
         variant={isActivity ? "contained" : "text"}
         color={isActivity ? "primary" : "inherit"}
@@ -951,10 +978,7 @@ export default function Home() {
         MCP Command Center
       </Button>
       <Button
-        onClick={() => {
-          setEntity("mcp-editor");
-          setMobileNavOpen(false);
-        }}
+        onClick={() => navigate(scenario, "mcp-editor")}
         variant={isMcpEditor ? "contained" : "text"}
         color={isMcpEditor ? "primary" : "inherit"}
         sx={{ justifyContent: "flex-start", px: 1.5 }}
@@ -1105,7 +1129,7 @@ export default function Home() {
                   ? "Inspect live, bounded MCP activity across all three domains."
                   : isMcpEditor
                     ? "Discover tools and run prebuilt or custom MCP queries across all three domains."
-                    : `Browse and manage ${label(entity).toLowerCase()} in ${SCENARIOS[scenario].caption}.`}
+                    : `${isAnonymous ? "Browse" : "Browse and manage"} ${label(entity).toLowerCase()} in ${SCENARIOS[scenario].caption}.`}
               </Typography>
             </Box>
             {!isActivity && !isMcpEditor && canWrite && (
@@ -1124,16 +1148,27 @@ export default function Home() {
           {awaitingSignIn && (
             <Alert severity="info" sx={{ mb: 3 }}>
               {authReady
-                ? "Sign in with your organization account to load records and use MCP tools."
+                ? isAnonymous
+                  ? "Sign in with your organization account to use MCP tools and view activity."
+                  : "Sign in with your organization account to load records and use MCP tools."
                 : "Connecting to Microsoft Entra ID…"}
             </Alert>
           )}
 
           {!awaitingSignIn && !isActivity && !isMcpEditor && (
             <Alert severity="info" icon={false} sx={{ mb: 3 }}>
-              <strong>In-memory demo data</strong> — resets when the service
-              restarts. Each scenario is isolated; changes made in this browser
-              do not create MCP command events.
+              {isAnonymous ? (
+                <>
+                  <strong>Anonymous read-only access.</strong> You are viewing
+                  sample records. Sign in to use MCP tools or make changes.
+                </>
+              ) : (
+                <>
+                  <strong>In-memory demo data</strong> — resets when the service
+                  restarts. Each scenario is isolated; changes made in this
+                  browser do not create MCP command events.
+                </>
+              )}
             </Alert>
           )}
 
@@ -1165,7 +1200,7 @@ export default function Home() {
                         label="Area"
                         value={scenario}
                         onChange={(event) =>
-                          setScenario(event.target.value as ScenarioId)
+                          changeScenario(event.target.value as ScenarioId)
                         }
                       >
                         {Object.entries(SCENARIOS).map(([id, value]) => (
@@ -1651,7 +1686,7 @@ export default function Home() {
                       ? "mcp-editor"
                       : entity
                 }
-                onChange={(event) => setEntity(event.target.value)}
+                onChange={(event) => navigate(scenario, event.target.value)}
               >
                 {SCENARIOS[scenario].entities.map((item) => (
                   <MenuItem key={item} value={item}>

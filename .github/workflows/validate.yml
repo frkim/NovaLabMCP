@@ -30,6 +30,14 @@ on:
       entra_api_audience:
         description: Entra API application ID (overrides ENTRA_API_AUDIENCE)
         type: string
+      allow_anonymous_read:
+        description: Anonymous sample-data access (overrides NOVALABMCP_ALLOW_ANONYMOUS_READ)
+        type: choice
+        default: inherit
+        options:
+          - inherit
+          - 'false'
+          - 'true'
 
 permissions:
   contents: read
@@ -81,6 +89,8 @@ jobs:
             exit 1
           fi
           bash tests/smoke-test.sh
+      - name: Smoke-test anonymous seed reads in Production
+        run: bash tests/anonymous-read-smoke.sh
       - name: Lint, type-check, audit, and build frontend
         working-directory: src/novalabmcp-web
         env:
@@ -154,6 +164,7 @@ jobs:
       CLIENT_ID: ${{ inputs.entra_client_id || vars.ENTRA_CLIENT_ID }}
       API_SCOPE: ${{ inputs.entra_api_scope || vars.ENTRA_API_SCOPE }}
       AUDIENCE: ${{ inputs.entra_api_audience || vars.ENTRA_API_AUDIENCE }}
+      ALLOW_ANONYMOUS_READ: ${{ (inputs.allow_anonymous_read != 'inherit' && inputs.allow_anonymous_read) || vars.NOVALABMCP_ALLOW_ANONYMOUS_READ || 'false' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Check deployment settings
@@ -209,6 +220,7 @@ jobs:
             --build-arg "NEXT_PUBLIC_ENTRA_CLIENT_ID=${CLIENT_ID}" \
             --build-arg "NEXT_PUBLIC_ENTRA_TENANT_ID=${TENANT_ID}" \
             --build-arg "NEXT_PUBLIC_ENTRA_API_SCOPE=${API_SCOPE}" \
+            --build-arg "NEXT_PUBLIC_NOVALABMCP_ALLOW_ANONYMOUS_READ=${ALLOW_ANONYMOUS_READ}" \
             --tag "$web_tag" src/novalabmcp-web
           api_digest="$(az acr repository show --name "$REGISTRY_NAME" --image "novalabmcp-api:${GITHUB_SHA}" --query digest --output tsv)"
           web_digest="$(az acr repository show --name "$REGISTRY_NAME" --image "novalabmcp-web:${GITHUB_SHA}" --query digest --output tsv)"
@@ -232,6 +244,7 @@ jobs:
               registryName="$REGISTRY_NAME" \
               apiImage="$API_IMAGE" \
               webImage="$WEB_IMAGE" \
+              allowAnonymousRead="$ALLOW_ANONYMOUS_READ" \
               authAuthority="https://login.microsoftonline.com/${TENANT_ID}/v2.0" \
               authAudience="$AUDIENCE" \
             --query properties.outputs --output json --only-show-errors)"
@@ -247,8 +260,15 @@ jobs:
             curl --fail --retry 20 --retry-delay 5 --retry-connrefused "$API_URL$endpoint"
           done
           curl --fail --retry 20 --retry-delay 5 --retry-connrefused --output /dev/null "$WEB_URL/"
-          status="$(curl --silent --output /dev/null --write-out '%{http_code}' "$API_URL$read_endpoint")"
-          test "$status" = 401
+          for origin in "$API_URL" "$WEB_URL"; do
+            if [[ "$ALLOW_ANONYMOUS_READ" == true ]]; then
+              curl --silent --show-error --fail "$origin$read_endpoint?page=1&pageSize=1" |
+                jq -e '.totalCount == 40 and (.items | length == 1)' >/dev/null
+            else
+              status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$origin$read_endpoint")"
+              test "$status" = 401
+            fi
+          done
           token="$(az account get-access-token --scope "${API_SCOPE%/*}/.default" --query accessToken --output tsv)"
           echo "::add-mask::$token"
           curl --fail --header "Authorization: Bearer $token" --output /dev/null "$API_URL$read_endpoint"
@@ -256,11 +276,16 @@ jobs:
             "$WEB_URL$read_endpoint?page=1&pageSize=1" |
             jq -e '.totalCount > 0 and (.items | length == 1)' >/dev/null
           mcp_endpoint="$WEB_URL/api/mcp/readonly/itsm"
+          mcp_payload='{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'
+          status="$(curl --silent --show-error --max-time 15 --output /dev/null --write-out '%{http_code}' \
+            "$mcp_endpoint" --header "Content-Type: application/json" \
+            --header "Accept: application/json, text/event-stream" --data "$mcp_payload")"
+          test "$status" = 401
           curl --silent --show-error --fail --max-time 15 "$mcp_endpoint" \
             --header "Authorization: Bearer $token" \
             --header "Content-Type: application/json" \
             --header "Accept: application/json, text/event-stream" \
-            --data '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' |
+            --data "$mcp_payload" |
             sed -e 's/^data: //' -e '/^event:/d' |
             jq -e 'any(.result.tools[]?; .name == "readonly_itsm_list_tickets")' >/dev/null
           stream_status="$(curl --silent --max-time 2 --output /dev/null --write-out '%{http_code}' \
