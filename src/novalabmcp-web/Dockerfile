@@ -9,7 +9,7 @@ ENV NEXT_PUBLIC_ENTRA_CLIENT_ID=$NEXT_PUBLIC_ENTRA_CLIENT_ID
 ENV NEXT_PUBLIC_ENTRA_TENANT_ID=$NEXT_PUBLIC_ENTRA_TENANT_ID
 ENV NEXT_PUBLIC_ENTRA_API_SCOPE=$NEXT_PUBLIC_ENTRA_API_SCOPE
 COPY package.json package-lock.json ./
-RUN npm ci --registry=https://packagefeedproxy.microsoft.io/npm/
+RUN npm ci --no-audit --registry=https://packagefeedproxy.microsoft.io/npm/
 COPY . .
 RUN mkdir -p public && npm run build
 

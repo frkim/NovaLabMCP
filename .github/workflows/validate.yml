@@ -94,10 +94,22 @@ jobs:
               }
             }
           '
-          npm ci
+          npm ci --no-audit
           npm run lint
           npm run typecheck
-          npm audit
+          audit_log="$(mktemp)"
+          trap 'rm -f "$audit_log"' EXIT
+          for attempt in 1 2 3 4; do
+            if npm audit >"$audit_log" 2>&1; then
+              cat "$audit_log"
+              break
+            fi
+            cat "$audit_log"
+            if [[ "$attempt" == 4 ]] || ! grep -q '429 Too Many Requests' "$audit_log"; then
+              exit 1
+            fi
+            sleep "$((attempt * 30))"
+          done
           npm run build
       - name: Validate Bicep
         run: |
