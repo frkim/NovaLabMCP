@@ -255,7 +255,10 @@ jobs:
           curl --fail --header "Authorization: Bearer $token" --output /dev/null "$WEB_URL$read_endpoint"
           stream_status="$(curl --silent --max-time 2 --output /dev/null --write-out '%{http_code}' \
             --header "Authorization: Bearer $token" "$API_URL/api/v1/mcp-activity/stream" || true)"
-          test "$stream_status" = 200
+          if [[ "$stream_status" != 403 ]]; then
+            echo "::error::Expected the DemoViewer deployment identity to be denied editor-only SSE access (HTTP 403); got $stream_status."
+            exit 1
+          fi
           {
             echo "## Deployment URLs"
             echo "- Frontend: $WEB_URL"

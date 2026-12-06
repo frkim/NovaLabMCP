@@ -91,7 +91,8 @@ repeating the separate CI image build. It then verifies API and
 frontend health, confirms
 unauthenticated REST access is rejected, obtains an API token for the
 deployment identity, verifies direct and frontend-proxied authenticated access,
-and checks the protected SSE stream.
+and confirms the viewer-only deployment identity cannot access the
+editor-only SSE stream.
 After successful verification, the workflow run summary lists the frontend and
 API URLs.
 
