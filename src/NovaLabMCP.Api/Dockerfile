@@ -1,7 +1,7 @@
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 COPY src/NovaLabMCP.Api/NovaLabMCP.Api.csproj src/NovaLabMCP.Api/
-RUN dotnet restore src/NovaLabMCP.Api/NovaLabMCP.Api.csproj
+RUN dotnet restore src/NovaLabMCP.Api/NovaLabMCP.Api.csproj --source https://packagefeedproxy.microsoft.io/nuget/v3/index.json
 COPY src/NovaLabMCP.Api/ src/NovaLabMCP.Api/
 WORKDIR /src/src/NovaLabMCP.Api
 RUN dotnet publish NovaLabMCP.Api.csproj --configuration Release --no-restore --output /app/publish

@@ -41,6 +41,8 @@ concurrency:
 jobs:
   validate:
     runs-on: ubuntu-latest
+    env:
+      NPM_CONFIG_REGISTRY: https://packagefeedproxy.microsoft.io/npm/
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
@@ -53,7 +55,7 @@ jobs:
           cache-dependency-path: src/novalabmcp-web/package-lock.json
       - name: Restore, build, and test .NET
         run: |
-          dotnet restore NovaLabMCP.sln
+          dotnet restore NovaLabMCP.sln --source https://packagefeedproxy.microsoft.io/nuget/v3/index.json
           dotnet build NovaLabMCP.sln --no-restore --configuration Release
           dotnet test NovaLabMCP.sln --no-build --configuration Release
       - name: Smoke-test REST and MCP against all scenarios
@@ -84,6 +86,14 @@ jobs:
         env:
           NEXT_PUBLIC_API_URL: https://api.example.invalid
         run: |
+          node -e '
+            const { packages } = require("./package-lock.json");
+            for (const [name, pkg] of Object.entries(packages)) {
+              if (pkg.resolved && !pkg.resolved.startsWith(process.env.NPM_CONFIG_REGISTRY)) {
+                throw new Error(`Unapproved package source for ${name}`);
+              }
+            }
+          '
           npm ci
           npm run lint
           npm run typecheck
