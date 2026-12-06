@@ -26,7 +26,7 @@ param authAuthority string
 param authAudience string
 
 @description('Expose a separate, read-only sample dataset to anonymous REST requests.')
-param allowAnonymousRead bool = false
+param allowAnonymousRead bool = true
 
 var containerEnvironmentName = '${environmentName}-aca'
 var apiIdentityName = '${environmentName}-api-pull'

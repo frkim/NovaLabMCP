@@ -25,15 +25,19 @@ stop_api() {
 trap stop_api EXIT
 
 start_api() {
-  local setting="$1" attempt
+  local setting="$1" environment="${2:-Production}" attempt
   if request --max-time 1 "${api_base}/health/live" >/dev/null 2>&1; then
     printf '%s is already in use; set ANONYMOUS_READ_SMOKE_PORT to a free port.\n' "$api_base" >&2
     return 1
   fi
   printf 'Starting Production API with NOVALABMCP_ALLOW_ANONYMOUS_READ=%s\n' "$setting"
   (
-    export ASPNETCORE_ENVIRONMENT=Production DOTNET_ENVIRONMENT=Production
-    export NOVALABMCP_DEMO_AUTH_ENABLED=false
+    export ASPNETCORE_ENVIRONMENT="$environment" DOTNET_ENVIRONMENT="$environment"
+    if [[ "$environment" == Development ]]; then
+      export NOVALABMCP_DEMO_AUTH_ENABLED=true
+    else
+      export NOVALABMCP_DEMO_AUTH_ENABLED=false
+    fi
     export NOVALABMCP_AUTHORITY=https://127.0.0.1:1 NOVALABMCP_AUDIENCE=novalabmcp-smoke
     if [[ "$setting" == unset ]]; then
       unset NOVALABMCP_ALLOW_ANONYMOUS_READ
@@ -86,7 +90,7 @@ records=(
   'projects|projects|12|status|Planning|Global ERP Finance Rollout'
 )
 
-for setting in unset false; do
+for setting in false; do
   start_api "$setting"
   for record in "${records[@]}"; do
     IFS='|' read -r scenario entity _ <<<"$record"
@@ -95,6 +99,15 @@ for setting in unset false; do
   done
   stop_api
 done
+
+start_api unset
+expect_status 200 GET /api/v1/settings |
+  assert_json "Default settings are incorrect." \
+    '.anonymousConnectionEnabled == true and .defaultTheme == "system"'
+expect_status 200 GET /api/v1/itsm/tickets >/dev/null
+expect_status 401 PATCH /api/v1/settings -H 'Content-Type: application/json' \
+  -H 'X-Demo-Role: DemoAdmin' -d '{"anonymousConnectionEnabled":false}'
+stop_api
 
 start_api true
 for record in "${records[@]}"; do
@@ -155,5 +168,19 @@ for path in /scenarios /mcp/catalog/readonly/itsm /mcp-activity /mcp-activity/no
 done
 expect_status 200 GET "$ticket_page" |
   assert_json "Denied writes must not change the anonymous ticket page." --argjson seed "$ticket_seed" '. == $seed'
+
+stop_api
+start_api unset Development
+expect_status 403 PATCH /api/v1/settings -H 'X-Demo-Role: DemoEditor' "${json[@]}" \
+  -d '{"defaultTheme":"dark"}'
+expect_status 400 PATCH /api/v1/settings -H 'X-Demo-Role: DemoAdmin' "${json[@]}" \
+  -d '{"defaultTheme":"invalid","anonymousConnectionEnabled":false}'
+expect_status 200 GET /api/v1/settings |
+  assert_json "Invalid settings update changed state." \
+    '.anonymousConnectionEnabled == true and .defaultTheme == "system"'
+expect_status 200 PATCH /api/v1/settings -H 'X-Demo-Role: DemoAdmin' "${json[@]}" \
+  -d '{"defaultTheme":"dark","anonymousConnectionEnabled":false}' |
+  assert_json "Admin settings update failed." \
+    '.anonymousConnectionEnabled == false and .defaultTheme == "dark"'
 
 printf 'Production anonymous seed reads and authentication boundaries passed for all scenarios.\n'

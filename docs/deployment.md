@@ -88,7 +88,7 @@ targets and smoke-test token are available before building. It publishes
 commit-tagged images, resolves their ACR digests, and deploys the exact
 digest references. The deployment builds the images once rather than
 repeating the separate CI image build. After deployment it checks API and
-frontend health, verifies anonymous REST requests are rejected, and uses the
+frontend health, verifies the configured anonymous REST behavior, and uses the
 deployment identity's token to check direct API access, seeded records through
 the frontend proxy, and the read-only MCP tool catalog. It also verifies that
 the viewer identity cannot access the editor-only SSE stream. The run summary
@@ -99,15 +99,23 @@ For browser access, assign each intended user the API's `DemoViewer` role
 Successful Entra sign-in alone does not grant access to records. After a role
 change, retry the data load to refresh the token, or sign out and back in.
 
-To let visitors browse without signing in, set `NOVALABMCP_ALLOW_ANONYMOUS_READ`
-to `true` in the GitHub `production` environment and redeploy. For a single
-deployment, choose `allow_anonymous_read=true` (or `false` to override an
-enabled environment). The default is `false`. Anonymous visitors can list and
-open the original sample records in all three scenarios. Their view never
-includes changes made by signed-in users. Writes, resets, MCP, and activity
-still require sign-in and their usual permissions. To configure a deployment
-outside GitHub Actions, set `NOVALABMCP_ALLOW_ANONYMOUS_READ=true` on the API
-and `NEXT_PUBLIC_NOVALABMCP_ALLOW_ANONYMOUS_READ=true` when building the web app.
+The API defaults to anonymous sample-data reads when
+`NOVALABMCP_ALLOW_ANONYMOUS_READ` is unset; explicitly set it to `false` to
+disable them. GitHub deployments and Bicep also default to `true`; set the
+GitHub `production` environment variable to `false` or choose
+`allow_anonymous_read=false` for a deployment to disable them.
+Anonymous visitors can list and open only the original sample records. Their
+view never includes changes made by signed-in users. Writes, resets, MCP, and
+activity still require sign-in and their usual permissions.
+
+`GET /api/v1/settings` publicly returns `anonymousConnectionEnabled` and
+`defaultTheme` (`system`, `light`, or `dark`). A caller with the existing
+`DemoAdmin` role can `PATCH /api/v1/settings` with either or both properties.
+Updates are atomic but process-local: they are lost on restart and not shared
+between replicas. They do not update deployment configuration. The API does
+not provision users: Entra identities
+and role assignments, including administrator accounts, remain managed in
+Entra; no local user CRUD or password authentication is provided.
 
 The smoke check requires the deployment principal to be assigned the API's
 `DemoViewer` app role. Authentication configuration must be valid; deployment

@@ -42,6 +42,38 @@ const AuthContext = createContext<AuthContextValue>({
   signOut: async () => {},
 });
 
+type ThemePreference = "light" | "dark" | "system";
+export type AppSettings = {
+  anonymousConnectionEnabled: boolean;
+  defaultTheme: ThemePreference;
+};
+const settingsUrl = `${(
+  process.env.NEXT_PUBLIC_API_URL ??
+    (process.env.NODE_ENV === "development" ? "http://localhost:5290" : "")
+).replace(/\/+$/, "")}/api/v1/settings`;
+const SettingsContext = createContext<{
+  settings: AppSettings | null;
+  error: string;
+  save: (update: Partial<AppSettings>, headers: HeadersInit) => Promise<void>;
+}>({
+  settings: null,
+  error: "",
+  save: async () => {},
+});
+
+export function useSettings() {
+  return useContext(SettingsContext);
+}
+
+const ThemePreferenceContext = createContext<{
+  preference: ThemePreference;
+  setPreference: (preference: ThemePreference) => void;
+}>({ preference: "system", setPreference: () => {} });
+
+export function useThemePreference() {
+  return useContext(ThemePreferenceContext);
+}
+
 export function useAuth() {
   return useContext(AuthContext);
 }
@@ -49,7 +81,10 @@ export function useAuth() {
 export function Providers({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
-  const [mode, setMode] = useState<"light" | "dark">("light");
+  const [preference, setPreferenceState] = useState<ThemePreference>("system");
+  const [systemDark, setSystemDark] = useState(false);
+  const [settings, setSettings] = useState<AppSettings | null>(null);
+  const [settingsError, setSettingsError] = useState("");
   const [instance, setInstance] = useState<IPublicClientApplication | null>(
     null,
   );
@@ -102,6 +137,56 @@ export function Providers({
     };
   }, []);
 
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetch(settingsUrl, { signal: controller.signal, cache: "no-store" })
+      .then(async (response) => {
+        if (!response.ok)
+          throw new Error(`Settings request failed (${response.status}).`);
+        return (await response.json()) as AppSettings;
+      })
+      .then((value) => {
+        setSettings(value);
+        if (!window.localStorage.getItem("novalabmcp-theme")) {
+          setPreferenceState(value.defaultTheme);
+        }
+      })
+      .catch((reason: unknown) => {
+        if (!controller.signal.aborted) {
+          setSettingsError(
+            reason instanceof Error
+              ? reason.message
+              : "Settings could not be loaded.",
+          );
+        }
+      });
+    return () => controller.abort();
+  }, []);
+
+  const saveSettings = useCallback(
+    async (update: Partial<AppSettings>, headers: HeadersInit) => {
+      const response = await fetch(settingsUrl, {
+        method: "PATCH",
+        headers,
+        body: JSON.stringify(update),
+      });
+      if (!response.ok)
+        throw new Error(`Settings could not be saved (${response.status}).`);
+      const value = (await response.json()) as AppSettings;
+      setSettings(value);
+      setSettingsError("");
+      if (update.defaultTheme) {
+        window.localStorage.removeItem("novalabmcp-theme");
+        setPreferenceState(value.defaultTheme);
+      }
+    },
+    [],
+  );
+  const settingsValue = useMemo(
+    () => ({ settings, error: settingsError, save: saveSettings }),
+    [settings, settingsError, saveSettings],
+  );
+
   const signIn = useCallback(async () => {
     if (!instance) return;
     await instance.loginRedirect({ scopes: [apiScope] });
@@ -153,17 +238,31 @@ export function Providers({
 
   useEffect(() => {
     const savedMode = window.localStorage.getItem("novalabmcp-theme");
-    const prefersDark = window.matchMedia(
-      "(prefers-color-scheme: dark)",
-    ).matches;
-    setMode(
-      savedMode === "light" || savedMode === "dark"
-        ? savedMode
-        : prefersDark
-          ? "dark"
-          : "light",
-    );
+    if (
+      savedMode === "light" ||
+      savedMode === "dark" ||
+      savedMode === "system"
+    ) {
+      setPreferenceState(savedMode);
+    }
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    setSystemDark(media.matches);
+    const updateSystem = (event: MediaQueryListEvent) =>
+      setSystemDark(event.matches);
+    media.addEventListener("change", updateSystem);
+    return () => media.removeEventListener("change", updateSystem);
   }, []);
+
+  const setPreference = useCallback((next: ThemePreference) => {
+    window.localStorage.setItem("novalabmcp-theme", next);
+    setPreferenceState(next);
+  }, []);
+  const mode =
+    preference === "system" ? (systemDark ? "dark" : "light") : preference;
+  const themePreferenceValue = useMemo(
+    () => ({ preference, setPreference }),
+    [preference, setPreference],
+  );
 
   const theme = useMemo(
     () =>
@@ -208,10 +307,14 @@ export function Providers({
 
   return (
     <AuthContext.Provider value={authValue}>
-      <ThemeProvider theme={theme}>
-        <CssBaseline />
-        {children}
-      </ThemeProvider>
+      <SettingsContext.Provider value={settingsValue}>
+        <ThemePreferenceContext.Provider value={themePreferenceValue}>
+          <ThemeProvider theme={theme}>
+            <CssBaseline />
+            {children}
+          </ThemeProvider>
+        </ThemePreferenceContext.Provider>
+      </SettingsContext.Provider>
     </AuthContext.Provider>
   );
 }

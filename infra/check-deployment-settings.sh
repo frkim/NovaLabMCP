@@ -28,7 +28,7 @@ require_match "${API_SCOPE:-}" '^(api|https)://[^[:space:]]+/[^/[:space:]]+$' \
   'Set ENTRA_API_SCOPE or enter entra_api_scope (the full delegated API scope, including the scope name).'
 require_match "${AUDIENCE:-}" "^${uuid}$" \
   'Set ENTRA_API_AUDIENCE or enter entra_api_audience (the API application ID for v2 tokens).'
-require_match "${ALLOW_ANONYMOUS_READ:-false}" '^(true|false)$' \
+require_match "${ALLOW_ANONYMOUS_READ:-true}" '^(true|false)$' \
   'Set NOVALABMCP_ALLOW_ANONYMOUS_READ to true or false, or override it with allow_anonymous_read.'
 
 exit "$failed"

@@ -18,7 +18,7 @@ builder.Services.AddCors(options => options.AddDefaultPolicy(policy =>
         .AllowAnyMethod()));
 
 var demoAuthEnabled = builder.Configuration.GetValue<bool>("NOVALABMCP_DEMO_AUTH_ENABLED");
-var allowAnonymousRead = builder.Configuration.GetValue<bool>("NOVALABMCP_ALLOW_ANONYMOUS_READ");
+var settings = new SettingsStore(builder.Configuration.GetValue("NOVALABMCP_ALLOW_ANONYMOUS_READ", true));
 var authority = builder.Configuration["NOVALABMCP_AUTHORITY"];
 var audience = builder.Configuration["NOVALABMCP_AUDIENCE"];
 if (demoAuthEnabled && !builder.Environment.IsDevelopment())
@@ -51,7 +51,7 @@ builder.Services.AddAuthorization();
 
 var store = new ScenarioStore();
 // Anonymous readers must never see changes made by signed-in users.
-var anonymousStore = allowAnonymousRead ? new ScenarioStore() : null;
+var anonymousStore = new ScenarioStore();
 var activity = new McpActivityBuffer(builder.Configuration.GetValue("NOVALABMCP_MCP_LOG_CAPACITY", 2000));
 builder.Services.AddSingleton(store);
 builder.Services.AddSingleton(activity);
@@ -102,6 +102,41 @@ if (!demoAuthEnabled)
 {
     api.RequireAuthorization();
 }
+
+api.MapGet("/settings", (HttpContext context) =>
+{
+    context.Response.Headers.CacheControl = "no-store";
+    return Results.Ok(settings.Get());
+})
+.AllowAnonymous()
+.WithName("GetSettings")
+.WithSummary("Returns the process-local public connection and theme defaults.");
+
+api.MapPatch("/settings", async (HttpContext context) =>
+{
+    if (!Authorized(context.User, "DemoAdmin"))
+    {
+        return Results.StatusCode(StatusCodes.Status403Forbidden);
+    }
+
+    try
+    {
+        var update = await context.Request.ReadFromJsonAsync<JsonObject>(context.RequestAborted);
+        if (update is null || !settings.TryUpdate(update, out var updated))
+        {
+            return Results.BadRequest(new { error = "Provide anonymousConnectionEnabled as a boolean and/or defaultTheme as light, dark, or system." });
+        }
+
+        context.Response.Headers.CacheControl = "no-store";
+        return Results.Ok(updated);
+    }
+    catch (JsonException)
+    {
+        return Results.BadRequest(new { error = "Request body must be a valid JSON object." });
+    }
+})
+.WithName("UpdateSettings")
+.WithSummary("Updates process-local settings; requires DemoAdmin.");
 
 api.MapGet("/scenarios", () => Results.Ok(store.Scenarios()))
     .WithName("ListScenarios")
@@ -171,25 +206,19 @@ var getRecord = api.MapGet("/{scenario}/{entity}/{id}", (HttpContext context, st
 .WithName("GetRecord")
 .WithSummary("Returns one entity record.");
 
-if (allowAnonymousRead)
-{
-    listRecords.AllowAnonymous();
-    getRecord.AllowAnonymous();
-}
+listRecords.AllowAnonymous();
+getRecord.AllowAnonymous();
 
 ScenarioStore? SelectReadStore(HttpContext context)
 {
-    if (allowAnonymousRead)
-    {
-        context.Response.Headers.CacheControl = "no-store";
-    }
+    context.Response.Headers.CacheControl = "no-store";
 
     if (Authorized(context.User, "DemoViewer"))
     {
         return store;
     }
 
-    return context.User.Identity?.IsAuthenticated != true && !context.Request.Headers.ContainsKey("Authorization")
+    return settings.Get().AnonymousConnectionEnabled && context.User.Identity?.IsAuthenticated != true && !context.Request.Headers.ContainsKey("Authorization")
         ? anonymousStore
         : null;
 }
