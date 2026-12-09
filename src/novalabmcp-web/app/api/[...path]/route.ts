@@ -20,7 +20,7 @@ async function forward(request: Request, context: RouteContext) {
       ![2, 5].includes(path.length) ||
       (path.length === 5 &&
         (path[2] !== "mcp" ||
-          !["readonly", "readwrite"].includes(path[3]) ||
+          !["read", "write"].includes(path[3]) ||
           !["itsm", "crm", "projects"].includes(path[4]))))
   ) {
     return Response.json({ title: "Not found." }, { status: 404 });
@@ -31,7 +31,7 @@ async function forward(request: Request, context: RouteContext) {
   if (
     isMcpRequest &&
     (path.length !== 3 ||
-      !["readonly", "readwrite"].includes(path[1]) ||
+      !["read", "write"].includes(path[1]) ||
       !["itsm", "crm", "projects"].includes(path[2]))
   ) {
     return Response.json(

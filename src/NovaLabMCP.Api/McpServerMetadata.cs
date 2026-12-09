@@ -74,16 +74,16 @@ public static class McpServerText
         Version = Version
     };
 
-    public static string Instructions(string capability, string scenario) => capability == "readonly"
+    public static string Instructions(string capability, string scenario) => capability == "read"
         ? $"""
-          READONLY MCP endpoint for the NovaLabMCP {ScenarioTitle(scenario)} demo scenario with synthetic data.
+          READ MCP endpoint for the NovaLabMCP {ScenarioTitle(scenario)} demo scenario with synthetic data.
           Tools never change data. List tools accept page, pageSize (1-50), query, sort, order (asc or desc), filterBy, and filter.
           Use the glossary resource and prompts for context. Propose changes to the user instead of making them;
-          writes are only available on /mcp/readwrite/{scenario} for DemoEditor callers.
+          writes are only available on /mcp/write/{scenario} for DemoEditor callers.
           """
         : $"""
-          READWRITE MCP endpoint for the NovaLabMCP {ScenarioTitle(scenario)} demo scenario with synthetic data.
-          Tools create, update, and delete records and require the DemoEditor role. Investigate with /mcp/readonly/{scenario} first,
+          WRITE MCP endpoint for the NovaLabMCP {ScenarioTitle(scenario)} demo scenario with synthetic data.
+          Tools create, update, and delete records and require the DemoEditor role. Investigate with /mcp/read/{scenario} first,
           confirm intent with the user before any change, and pass confirm=true only after explicit approval for delete, close, and complete operations.
           Validation errors are returned as tool errors that explain how to correct the request.
           """;

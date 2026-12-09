@@ -32,7 +32,7 @@ public sealed class McpAccessTests
     [Fact]
     public void Mask_HidesSignedInCallersButKeepsAnonymousVisitor()
     {
-        var entry = new McpActivityEvent("1", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, "c", "READONLY", "ITSM", "tool", "https://web/api/mcp/readonly/itsm",
+        var entry = new McpActivityEvent("1", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, "c", "READ", "ITSM", "tool", "https://web/api/mcp/read/itsm",
             "Avery Chen", "{}", "Success", 1, "Completed", null);
 
         Assert.Equal(entry with { Caller = "Hidden" }, McpActivityBuffer.Mask(entry));
@@ -47,7 +47,7 @@ public sealed class McpAccessTests
         var anonymous = McpToolCalls.CreateAnonymousReader();
 
         McpToolCalls.RequireViewer(anonymous);
-        var error = Assert.Throws<McpException>(() => McpToolCalls.Write(store, activity, anonymous, "itsm", "tickets", "delete", "readwrite_itsm_delete_ticket", "itsm-tickets-001", confirm: true));
+        var error = Assert.Throws<McpException>(() => McpToolCalls.Write(store, activity, anonymous, "itsm", "tickets", "delete", "write_itsm_delete_ticket", "itsm-tickets-001", confirm: true));
 
         Assert.IsType<UnauthorizedAccessException>(error.InnerException);
         Assert.Throws<UnauthorizedAccessException>(() => McpToolCalls.RequireViewer(WithRole("SomethingElse")));

@@ -102,15 +102,15 @@ public sealed class ScenarioStoreTests
     }
 
     [Fact]
-    public void should_keep_readonly_and_readwrite_mcp_catalogs_separate()
+    public void should_keep_read_and_write_mcp_catalogs_separate()
     {
-        var readonlyTools = McpCatalog.Tools.Where(name => name.StartsWith("readonly_itsm_", StringComparison.Ordinal)).ToArray();
-        var readwriteTools = McpCatalog.Tools.Where(name => name.StartsWith("readwrite_itsm_", StringComparison.Ordinal)).ToArray();
+        var readTools = McpCatalog.Tools.Where(name => name.StartsWith("read_itsm_", StringComparison.Ordinal)).ToArray();
+        var writeTools = McpCatalog.Tools.Where(name => name.StartsWith("write_itsm_", StringComparison.Ordinal)).ToArray();
 
-        Assert.Contains("readonly_itsm_list_tickets", readonlyTools);
-        Assert.DoesNotContain(readonlyTools, name => name.StartsWith("readwrite_", StringComparison.Ordinal));
-        Assert.Contains("readwrite_itsm_create_ticket", readwriteTools);
-        Assert.DoesNotContain(readwriteTools, name => name.StartsWith("readonly_", StringComparison.Ordinal));
+        Assert.Contains("read_itsm_list_tickets", readTools);
+        Assert.DoesNotContain(readTools, name => name.StartsWith("write_", StringComparison.Ordinal));
+        Assert.Contains("write_itsm_create_ticket", writeTools);
+        Assert.DoesNotContain(writeTools, name => name.StartsWith("read_", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -120,8 +120,8 @@ public sealed class ScenarioStoreTests
         var caller = new ClaimsPrincipal(new ClaimsIdentity(
             [new Claim(ClaimTypes.Name, "demo-user"), new Claim(ClaimTypes.Role, "DemoViewer")], "test"));
 
-        Assert.Equal("safe", activity.Track(caller, "READONLY", "itsm", "readonly_itsm_list_tickets", "{\"query\":\"omitted\"}", () => "safe"));
-        var error = Assert.Throws<ModelContextProtocol.McpException>(() => activity.Track<string>(caller, "READWRITE", "crm", "readwrite_crm_create_lead", "{}", () => throw new ArgumentException("invalid")));
+        Assert.Equal("safe", activity.Track(caller, "READ", "itsm", "read_itsm_list_tickets", "{\"query\":\"omitted\"}", () => "safe"));
+        var error = Assert.Throws<ModelContextProtocol.McpException>(() => activity.Track<string>(caller, "WRITE", "crm", "write_crm_create_lead", "{}", () => throw new ArgumentException("invalid")));
         Assert.Equal("invalid", error.Message);
 
         var events = activity.List();

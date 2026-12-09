@@ -97,7 +97,7 @@ for setting in false; do
     expect_status 401 GET "/api/v1/${scenario}/${entity}"
     expect_status 401 GET "/api/v1/${scenario}/${entity}/${scenario}-${entity}-001"
   done
-  expect_status 401 POST /mcp/readonly/itsm -H 'Content-Type: application/json' \
+  expect_status 401 POST /mcp/read/itsm -H 'Content-Type: application/json' \
     -H 'Accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'
   expect_status 401 GET /api/v1/mcp-activity
   expect_status 401 GET /api/v1/mcp/operations/itsm
@@ -159,30 +159,30 @@ mcp_headers=("${json[@]}" -H 'Accept: application/json, text/event-stream')
 mcp_data() { sed -n 's/^data: //p' | head -n 1; }
 tools_list='{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'
 for scenario in itsm crm projects; do
-  expect_status 200 POST "/mcp/readonly/${scenario}" "${mcp_headers[@]}" -d "$tools_list" | mcp_data |
-    assert_json "Anonymous READONLY MCP tools/list failed for ${scenario}." \
-      '(.result.tools | length) > 0 and all(.result.tools[]; .name | startswith("readonly_"))'
-  expect_status 401 POST "/mcp/readwrite/${scenario}" "${mcp_headers[@]}" -d "$tools_list"
-  challenge="$(request --dump-header - --output /dev/null "${mcp_headers[@]}" -d "$tools_list" "${api_base}/mcp/readwrite/${scenario}")"
-  if ! grep -qi "^WWW-Authenticate: Bearer resource_metadata=\"${api_base}/.well-known/oauth-protected-resource/mcp/readwrite/${scenario}\"" <<<"$challenge"; then
-    printf 'Missing resource_metadata challenge for /mcp/readwrite/%s:\n%s\n' "$scenario" "$challenge" >&2
+  expect_status 200 POST "/mcp/read/${scenario}" "${mcp_headers[@]}" -d "$tools_list" | mcp_data |
+    assert_json "Anonymous READ MCP tools/list failed for ${scenario}." \
+      '(.result.tools | length) > 0 and all(.result.tools[]; .name | startswith("read_"))'
+  expect_status 401 POST "/mcp/write/${scenario}" "${mcp_headers[@]}" -d "$tools_list"
+  challenge="$(request --dump-header - --output /dev/null "${mcp_headers[@]}" -d "$tools_list" "${api_base}/mcp/write/${scenario}")"
+  if ! grep -qi "^WWW-Authenticate: Bearer resource_metadata=\"${api_base}/.well-known/oauth-protected-resource/mcp/write/${scenario}\"" <<<"$challenge"; then
+    printf 'Missing resource_metadata challenge for /mcp/write/%s:\n%s\n' "$scenario" "$challenge" >&2
     exit 1
   fi
 done
-expect_status 401 POST /mcp/readonly/itsm "${mcp_headers[@]}" -H 'Authorization: Bearer invalid' -d "$tools_list"
-expect_status 403 POST /mcp/readonly/itsm "${mcp_headers[@]}" -H 'Origin: https://evil.example' -d "$tools_list"
-expect_status 200 POST /mcp/readonly/itsm "${mcp_headers[@]}" \
-  -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"readonly_itsm_list_tickets","arguments":{"page":1,"pageSize":1,"sort":"id","order":"desc"}}}' |
+expect_status 401 POST /mcp/read/itsm "${mcp_headers[@]}" -H 'Authorization: Bearer invalid' -d "$tools_list"
+expect_status 403 POST /mcp/read/itsm "${mcp_headers[@]}" -H 'Origin: https://evil.example' -d "$tools_list"
+expect_status 200 POST /mcp/read/itsm "${mcp_headers[@]}" \
+  -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"read_itsm_list_tickets","arguments":{"page":1,"pageSize":1,"sort":"id","order":"desc"}}}' |
   mcp_data |
-  assert_json "Anonymous READONLY MCP tools/call failed." \
+  assert_json "Anonymous READ MCP tools/call failed." \
     '(.result | has("isError") | not) and (.result.content[0].text | fromjson | .items[0].id == "itsm-tickets-040")'
-expect_status 401 POST /mcp/readwrite/itsm "${mcp_headers[@]}" -H 'X-Demo-Role: DemoAdmin' \
-  -d "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"readwrite_itsm_create_ticket\",\"arguments\":{\"ticket\":${ticket_json}}}}"
+expect_status 401 POST /mcp/write/itsm "${mcp_headers[@]}" -H 'X-Demo-Role: DemoAdmin' \
+  -d "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"write_itsm_create_ticket\",\"arguments\":{\"ticket\":${ticket_json}}}}"
 
 expect_status 200 GET '/api/v1/mcp-activity?page=1&pageSize=50' |
   assert_json "Anonymous activity must be masked and include the anonymous call." \
-    --arg url "${api_base}/mcp/readonly/itsm" \
-    '.masked == true and any(.items[]; .caller == "Anonymous visitor" and .url == $url and .tool == "readonly_itsm_list_tickets")'
+    --arg url "${api_base}/mcp/read/itsm" \
+    '.masked == true and any(.items[]; .caller == "Anonymous visitor" and .url == $url and .tool == "read_itsm_list_tickets")'
 expect_status 404 GET /api/v1/mcp-activity/no-such-event
 stream_status="$(request --max-time 2 --output /dev/null --write-out '%{http_code}' "${api_base}/api/v1/mcp-activity/stream" || true)"
 if [[ "$stream_status" != 200 ]]; then
@@ -192,17 +192,17 @@ fi
 expect_status 401 DELETE /api/v1/mcp-activity
 expect_status 200 GET /api/v1/mcp/operations/itsm |
   assert_json "MCP operations catalog is incorrect." \
-    '.scenario == "itsm" and (.operations | length) == 14 and .operations[0].capability == "READONLY"
-     and .operations[-1].capability == "READWRITE" and .operations[0].inputSchema.type == "object"
-     and .operations[0].annotations.readOnlyHint == true and .operations[0].endpoint == "/mcp/readonly/itsm"'
+    '.scenario == "itsm" and (.operations | length) == 14 and .operations[0].capability == "READ"
+     and .operations[-1].capability == "WRITE" and .operations[0].inputSchema.type == "object"
+     and .operations[0].annotations.readOnlyHint == true and .operations[0].endpoint == "/mcp/read/itsm"'
 expect_status 404 GET /api/v1/mcp/operations/unknown
-expect_status 200 GET /.well-known/oauth-protected-resource/mcp/readonly/itsm \
+expect_status 200 GET /.well-known/oauth-protected-resource/mcp/read/itsm \
   -H 'X-Forwarded-Host: web.example' -H 'X-Forwarded-Proto: https' -H 'X-Forwarded-Prefix: /api' |
   assert_json "Protected resource metadata is incorrect." \
-    '.resource == "https://web.example/api/mcp/readonly/itsm" and .authorization_servers == ["https://127.0.0.1:1"]
+    '.resource == "https://web.example/api/mcp/read/itsm" and .authorization_servers == ["https://127.0.0.1:1"]
      and .bearer_methods_supported == ["header"]'
 
-for path in /scenarios /mcp/catalog/readonly/itsm; do
+for path in /scenarios /mcp/catalog/read/itsm; do
   expect_status 401 GET "/api/v1${path}"
 done
 expect_status 200 GET "$ticket_page" |

@@ -44,12 +44,12 @@ do
 done
 
 for capability_scenario in \
-  'readonly itsm readonly_itsm_ readwrite_itsm_' \
-  'readwrite itsm readwrite_itsm_ readonly_itsm_' \
-  'readonly crm readonly_crm_ readwrite_crm_' \
-  'readwrite crm readwrite_crm_ readonly_crm_' \
-  'readonly projects readonly_pm_ readwrite_pm_' \
-  'readwrite projects readwrite_pm_ readonly_pm_'
+  'read itsm read_itsm_ write_itsm_' \
+  'write itsm write_itsm_ read_itsm_' \
+  'read crm read_crm_ write_crm_' \
+  'write crm write_crm_ read_crm_' \
+  'read projects read_pm_ write_pm_' \
+  'write projects write_pm_ read_pm_'
 do
   read -r capability scenario expected forbidden <<<"$capability_scenario"
   response="$(request \
@@ -65,12 +65,12 @@ do
       >/dev/null
 done
 
-mcp_call readonly/itsm \
-  '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"readonly_itsm_list_tickets","arguments":{"page":1,"pageSize":1}}}'
-mcp_call readonly/crm \
-  '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"readonly_crm_list_accounts","arguments":{"page":1,"pageSize":1}}}'
-mcp_call readonly/projects \
-  '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"readonly_pm_list_projects","arguments":{"page":1,"pageSize":1}}}'
+mcp_call read/itsm \
+  '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"read_itsm_list_tickets","arguments":{"page":1,"pageSize":1}}}'
+mcp_call read/crm \
+  '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"read_crm_list_accounts","arguments":{"page":1,"pageSize":1}}}'
+mcp_call read/projects \
+  '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"read_pm_list_projects","arguments":{"page":1,"pageSize":1}}}'
 
 mcp_result() {
   request \
@@ -83,23 +83,23 @@ mcp_result() {
     head -n 1
 }
 
-mcp_result readonly/itsm '{"jsonrpc":"2.0","id":10,"method":"tools/list","params":{}}' |
-  jq -e '.result.tools[] | select(.name == "readonly_itsm_list_tickets")
+mcp_result read/itsm '{"jsonrpc":"2.0","id":10,"method":"tools/list","params":{}}' |
+  jq -e '.result.tools[] | select(.name == "read_itsm_list_tickets")
     | .title == "List IT tickets" and .annotations.readOnlyHint == true
       and .annotations.openWorldHint == false and (.inputSchema.properties.sort.description | length > 0)' >/dev/null
-mcp_result readonly/itsm \
-  '{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"readonly_itsm_list_tickets","arguments":{"pageSize":3,"sort":"id","order":"desc"}}}' |
+mcp_result read/itsm \
+  '{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"read_itsm_list_tickets","arguments":{"pageSize":3,"sort":"id","order":"desc"}}}' |
   jq -e '(.result | has("isError") | not) and (.result.content[0].text | fromjson | [.items[].id] | . == (sort | reverse))' >/dev/null
-mcp_result readonly/itsm \
-  '{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"readonly_itsm_list_tickets","arguments":{"order":"sideways"}}}' |
+mcp_result read/itsm \
+  '{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"read_itsm_list_tickets","arguments":{"order":"sideways"}}}' |
   jq -e '.result.isError == true and (.result.content[0].text | contains("asc"))' >/dev/null
 
 denied_write="$(request \
   -H 'X-Demo-Role: DemoViewer' \
   -H 'Content-Type: application/json' \
   -H 'Accept: application/json, text/event-stream' \
-  -d '{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"readwrite_itsm_create_ticket","arguments":{"ticket":{"title":"Denied smoke test","status":"New","priority":"P3","requesterId":"itsm-employees-001"}}}}' \
-  "${api_base}/mcp/readwrite/itsm")"
+  -d '{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"write_itsm_create_ticket","arguments":{"ticket":{"title":"Denied smoke test","status":"New","priority":"P3","requesterId":"itsm-employees-001"}}}}' \
+  "${api_base}/mcp/write/itsm")"
 printf '%s\n' "$denied_write" |
   sed -n 's/^data: //p' |
   head -n 1 |
@@ -113,12 +113,12 @@ project_id="$(request \
   "${api_base}/api/v1/projects/projects?page=1&pageSize=1" |
   jq -r '.items[0].id')"
 
-mcp_call readwrite/itsm \
-  "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{\"name\":\"readwrite_itsm_create_ticket\",\"arguments\":{\"ticket\":{\"title\":\"${ticket_name}\",\"status\":\"New\",\"priority\":\"P3\",\"requesterId\":\"itsm-employees-001\"}}}}"
-mcp_call readwrite/crm \
-  "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"tools/call\",\"params\":{\"name\":\"readwrite_crm_create_lead\",\"arguments\":{\"lead\":{\"name\":\"${lead_name}\"}}}}"
-mcp_call readwrite/projects \
-  "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{\"name\":\"readwrite_pm_create_task\",\"arguments\":{\"task\":{\"name\":\"${task_name}\",\"projectId\":\"${project_id}\"}}}}"
+mcp_call write/itsm \
+  "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{\"name\":\"write_itsm_create_ticket\",\"arguments\":{\"ticket\":{\"title\":\"${ticket_name}\",\"status\":\"New\",\"priority\":\"P3\",\"requesterId\":\"itsm-employees-001\"}}}}"
+mcp_call write/crm \
+  "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"tools/call\",\"params\":{\"name\":\"write_crm_create_lead\",\"arguments\":{\"lead\":{\"name\":\"${lead_name}\"}}}}"
+mcp_call write/projects \
+  "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{\"name\":\"write_pm_create_task\",\"arguments\":{\"task\":{\"name\":\"${task_name}\",\"projectId\":\"${project_id}\"}}}}"
 
 request -H "X-Demo-Role: ${role}" \
   "${api_base}/api/v1/mcp-activity?page=1&pageSize=50" |

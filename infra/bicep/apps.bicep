@@ -25,7 +25,7 @@ param authAuthority string
 @description('Microsoft Entra API audience configured for the backend.')
 param authAudience string
 
-@description('Expose a separate, read-only sample dataset to anonymous REST and READONLY MCP requests.')
+@description('Expose a separate, read-only sample dataset to anonymous REST and READ MCP requests.')
 param allowAnonymousRead bool = true
 
 @description('Optional delegated API scope advertised in MCP OAuth protected resource metadata, for example api://<app-id>/access_as_user.')
