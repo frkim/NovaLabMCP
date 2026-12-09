@@ -1730,8 +1730,8 @@ export default function Home() {
               {isAnonymous ? (
                 <>
                   <strong>Anonymous read-only access.</strong> You are viewing
-                  sample records and can call READ MCP tools against them.
-                  Sign in to use WRITE tools or make changes.
+                  sample records and can call READ MCP tools against them. Sign
+                  in to use WRITE tools or make changes.
                 </>
               ) : (
                 <>
@@ -1765,9 +1765,7 @@ export default function Home() {
                       >
                         <MenuItem value="read">READ</MenuItem>
                         <MenuItem value="write">
-                          {isAnonymous
-                            ? "WRITE (sign-in required)"
-                            : "WRITE"}
+                          {isAnonymous ? "WRITE (sign-in required)" : "WRITE"}
                         </MenuItem>
                       </Select>
                     </FormControl>
@@ -1918,8 +1916,8 @@ export default function Home() {
                   )}
                   {mcpCapability === "write" && (
                     <Alert severity="warning">
-                      WRITE calls can change the in-memory demo data. The
-                      sample query creates a new record.
+                      WRITE calls can change the in-memory demo data. The sample
+                      query creates a new record.
                     </Alert>
                   )}
                   {mcpError && <Alert severity="error">{mcpError}</Alert>}
@@ -2080,8 +2078,8 @@ export default function Home() {
                   <Box sx={{ py: 8, textAlign: "center" }}>
                     <Typography variant="h6">No MCP activity yet</Typography>
                     <Typography color="text.secondary">
-                      Invoke a tool through one of the READ or WRITE
-                      endpoints to see its event here.
+                      Invoke a tool through one of the READ or WRITE endpoints
+                      to see its event here.
                     </Typography>
                   </Box>
                 ) : (

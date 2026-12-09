@@ -27,9 +27,7 @@ const EXAMPLES: Record<string, Example[]> = {
     ],
     ["Search VPN tickets", { query: "VPN", sort: "title", order: "asc" }],
   ],
-  read_itsm_get_ticket: [
-    ["Get ticket INC-41000", { id: "itsm-tickets-001" }],
-  ],
+  read_itsm_get_ticket: [["Get ticket INC-41000", { id: "itsm-tickets-001" }]],
   read_itsm_list_employees: [
     [
       "Engineering employees by name",

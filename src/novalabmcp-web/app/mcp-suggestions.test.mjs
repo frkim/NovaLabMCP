@@ -13,10 +13,7 @@ const listSchema = {
 };
 
 test("offers curated, seed-aware queries before schema templates", () => {
-  const suggestions = argumentSuggestions(
-    "read_itsm_list_tickets",
-    listSchema,
-  );
+  const suggestions = argumentSuggestions("read_itsm_list_tickets", listSchema);
   assert.deepEqual(suggestions[0].arguments, {
     filterBy: "priority",
     filter: "P1",
