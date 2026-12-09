@@ -16,7 +16,7 @@ type Example = [label: string, args: Record<string, unknown>];
 
 // Seed-aware examples that exercise the richer list arguments and realistic payloads.
 const EXAMPLES: Record<string, Example[]> = {
-  readonly_itsm_list_tickets: [
+  read_itsm_list_tickets: [
     [
       "Open P1 incidents, soonest due first",
       { filterBy: "priority", filter: "P1", sort: "dueAt", order: "asc" },
@@ -27,32 +27,32 @@ const EXAMPLES: Record<string, Example[]> = {
     ],
     ["Search VPN tickets", { query: "VPN", sort: "title", order: "asc" }],
   ],
-  readonly_itsm_get_ticket: [
+  read_itsm_get_ticket: [
     ["Get ticket INC-41000", { id: "itsm-tickets-001" }],
   ],
-  readonly_itsm_list_employees: [
+  read_itsm_list_employees: [
     [
       "Engineering employees by name",
       { filterBy: "department", filter: "Engineering", sort: "name" },
     ],
     ["Employees in London", { filterBy: "location", filter: "London" }],
   ],
-  readonly_itsm_list_teams: [["Teams by name", { sort: "name", order: "asc" }]],
-  readonly_itsm_list_assets: [
+  read_itsm_list_teams: [["Teams by name", { sort: "name", order: "asc" }]],
+  read_itsm_list_assets: [
     [
       "Laptops by asset tag",
       { filterBy: "type", filter: "Laptop", sort: "assetTag" },
     ],
     ["Microsoft devices", { filterBy: "manufacturer", filter: "Microsoft" }],
   ],
-  readonly_itsm_search_knowledge: [
+  read_itsm_search_knowledge: [
     ["VPN articles", { query: "VPN" }],
     [
       "Endpoint articles about BitLocker",
       { query: "BitLocker", filterBy: "category", filter: "Endpoint" },
     ],
   ],
-  readwrite_itsm_create_ticket: [
+  write_itsm_create_ticket: [
     [
       "Create a P1 incident",
       {
@@ -71,13 +71,13 @@ const EXAMPLES: Record<string, Example[]> = {
       },
     ],
   ],
-  readwrite_itsm_update_ticket: [
+  write_itsm_update_ticket: [
     [
       "Move a ticket to In Progress",
       { id: "itsm-tickets-002", changes: { status: "In Progress" } },
     ],
   ],
-  readwrite_itsm_assign_ticket: [
+  write_itsm_assign_ticket: [
     [
       "Assign to Identity & Access",
       {
@@ -87,7 +87,7 @@ const EXAMPLES: Record<string, Example[]> = {
       },
     ],
   ],
-  readwrite_itsm_add_comment: [
+  write_itsm_add_comment: [
     [
       "Add an internal comment",
       {
@@ -97,7 +97,7 @@ const EXAMPLES: Record<string, Example[]> = {
       },
     ],
   ],
-  readwrite_itsm_resolve_ticket: [
+  write_itsm_resolve_ticket: [
     [
       "Resolve with a summary",
       {
@@ -106,13 +106,13 @@ const EXAMPLES: Record<string, Example[]> = {
       },
     ],
   ],
-  readwrite_itsm_close_ticket: [
+  write_itsm_close_ticket: [
     ["Close a resolved ticket", { id: "itsm-tickets-004", confirm: true }],
   ],
-  readwrite_itsm_delete_ticket: [
+  write_itsm_delete_ticket: [
     ["Delete a ticket (confirmed)", { id: "itsm-tickets-040", confirm: true }],
   ],
-  readonly_crm_list_accounts: [
+  read_crm_list_accounts: [
     [
       "Financial Services accounts by name",
       { filterBy: "industry", filter: "Financial Services", sort: "name" },
@@ -122,15 +122,15 @@ const EXAMPLES: Record<string, Example[]> = {
       { filterBy: "relationshipStatus", filter: "Customer" },
     ],
   ],
-  readonly_crm_get_account: [["Get an account", { id: "crm-accounts-001" }]],
-  readonly_crm_list_contacts: [
+  read_crm_get_account: [["Get an account", { id: "crm-accounts-001" }]],
+  read_crm_list_contacts: [
     [
       "Decision makers",
       { filterBy: "buyingCommitteeRole", filter: "Decision maker" },
     ],
     ["Contacts for one account", { query: "crm-accounts-001" }],
   ],
-  readonly_crm_list_leads: [
+  read_crm_list_leads: [
     [
       "Qualified leads, highest score first",
       {
@@ -141,7 +141,7 @@ const EXAMPLES: Record<string, Example[]> = {
       },
     ],
   ],
-  readonly_crm_list_opportunities: [
+  read_crm_list_opportunities: [
     [
       "Negotiation stage, largest first",
       {
@@ -153,14 +153,14 @@ const EXAMPLES: Record<string, Example[]> = {
     ],
     ["Commit forecast", { filterBy: "forecastCategory", filter: "Commit" }],
   ],
-  readonly_crm_list_activities: [
+  read_crm_list_activities: [
     [
       "Open activities by due date",
       { filterBy: "status", filter: "Open", sort: "dueDate" },
     ],
   ],
-  readonly_crm_search_records: [["Search Northstar", { query: "Northstar" }]],
-  readwrite_crm_create_account: [
+  read_crm_search_records: [["Search Northstar", { query: "Northstar" }]],
+  write_crm_create_account: [
     [
       "Create a prospect account",
       {
@@ -174,13 +174,13 @@ const EXAMPLES: Record<string, Example[]> = {
       },
     ],
   ],
-  readwrite_crm_update_account: [
+  write_crm_update_account: [
     [
       "Mark an account for expansion",
       { id: "crm-accounts-001", changes: { relationshipStatus: "Expansion" } },
     ],
   ],
-  readwrite_crm_create_contact: [
+  write_crm_create_contact: [
     [
       "Create a contact",
       {
@@ -193,7 +193,7 @@ const EXAMPLES: Record<string, Example[]> = {
       },
     ],
   ],
-  readwrite_crm_update_contact: [
+  write_crm_update_contact: [
     [
       "Update a job title",
       {
@@ -202,7 +202,7 @@ const EXAMPLES: Record<string, Example[]> = {
       },
     ],
   ],
-  readwrite_crm_create_lead: [
+  write_crm_create_lead: [
     [
       "Create a website lead",
       {
@@ -216,7 +216,7 @@ const EXAMPLES: Record<string, Example[]> = {
       },
     ],
   ],
-  readwrite_crm_qualify_lead: [
+  write_crm_qualify_lead: [
     [
       "Qualify a lead",
       {
@@ -227,7 +227,7 @@ const EXAMPLES: Record<string, Example[]> = {
       },
     ],
   ],
-  readwrite_crm_create_opportunity: [
+  write_crm_create_opportunity: [
     [
       "Create a qualification-stage opportunity",
       {
@@ -244,7 +244,7 @@ const EXAMPLES: Record<string, Example[]> = {
       },
     ],
   ],
-  readwrite_crm_update_opportunity: [
+  write_crm_update_opportunity: [
     [
       "Update the next step",
       {
@@ -253,7 +253,7 @@ const EXAMPLES: Record<string, Example[]> = {
       },
     ],
   ],
-  readwrite_crm_log_activity: [
+  write_crm_log_activity: [
     [
       "Log a discovery call",
       {
@@ -269,22 +269,22 @@ const EXAMPLES: Record<string, Example[]> = {
       },
     ],
   ],
-  readwrite_crm_delete_record: [
+  write_crm_delete_record: [
     [
       "Delete a lead (confirmed)",
       { entity: "leads", id: "crm-leads-035", confirm: true },
     ],
   ],
-  readonly_pm_list_portfolios: [["Portfolios by name", { sort: "name" }]],
-  readonly_pm_list_projects: [
+  read_pm_list_portfolios: [["Portfolios by name", { sort: "name" }]],
+  read_pm_list_projects: [
     [
       "Red projects, largest budget first",
       { filterBy: "health", filter: "Red", sort: "budget", order: "desc" },
     ],
     ["Projects in planning", { filterBy: "status", filter: "Planning" }],
   ],
-  readonly_pm_get_project: [["Get a project", { id: "projects-projects-001" }]],
-  readonly_pm_list_tasks: [
+  read_pm_get_project: [["Get a project", { id: "projects-projects-001" }]],
+  read_pm_list_tasks: [
     ["Blocked tasks", { filterBy: "status", filter: "Blocked" }],
     [
       "Critical tasks by due date",
@@ -292,22 +292,22 @@ const EXAMPLES: Record<string, Example[]> = {
     ],
     ["Tasks for one project", { query: "projects-projects-001", pageSize: 25 }],
   ],
-  readonly_pm_list_milestones: [
+  read_pm_list_milestones: [
     [
       "In-progress milestones by planned date",
       { filterBy: "status", filter: "In Progress", sort: "plannedDate" },
     ],
   ],
-  readonly_pm_list_risks: [
+  read_pm_list_risks: [
     [
       "Open risks, highest score first",
       { filterBy: "status", filter: "Open", sort: "score", order: "desc" },
     ],
   ],
-  readonly_pm_get_project_health: [
+  read_pm_get_project_health: [
     ["Health of a Red project", { id: "projects-projects-003" }],
   ],
-  readwrite_pm_create_project: [
+  write_pm_create_project: [
     [
       "Create a planning project",
       {
@@ -324,13 +324,13 @@ const EXAMPLES: Record<string, Example[]> = {
       },
     ],
   ],
-  readwrite_pm_update_project: [
+  write_pm_update_project: [
     [
       "Set project health to Amber",
       { id: "projects-projects-003", changes: { health: "Amber" } },
     ],
   ],
-  readwrite_pm_create_task: [
+  write_pm_create_task: [
     [
       "Create a high-priority task",
       {
@@ -345,22 +345,22 @@ const EXAMPLES: Record<string, Example[]> = {
       },
     ],
   ],
-  readwrite_pm_update_task: [
+  write_pm_update_task: [
     [
       "Start a task",
       { id: "projects-tasks-003", changes: { status: "In Progress" } },
     ],
   ],
-  readwrite_pm_assign_task: [
+  write_pm_assign_task: [
     [
       "Reassign a task",
       { id: "projects-tasks-003", assigneeId: "projects-team-members-005" },
     ],
   ],
-  readwrite_pm_complete_task: [
+  write_pm_complete_task: [
     ["Complete an unblocked task", { id: "projects-tasks-002", confirm: true }],
   ],
-  readwrite_pm_create_milestone: [
+  write_pm_create_milestone: [
     [
       "Create a go-live milestone",
       {
@@ -373,13 +373,13 @@ const EXAMPLES: Record<string, Example[]> = {
       },
     ],
   ],
-  readwrite_pm_update_milestone: [
+  write_pm_update_milestone: [
     [
       "Start a milestone",
       { id: "projects-milestones-002", changes: { status: "In Progress" } },
     ],
   ],
-  readwrite_pm_create_risk: [
+  write_pm_create_risk: [
     [
       "Create a supplier risk",
       {
@@ -394,7 +394,7 @@ const EXAMPLES: Record<string, Example[]> = {
       },
     ],
   ],
-  readwrite_pm_update_risk: [
+  write_pm_update_risk: [
     [
       "Update a mitigation",
       {
@@ -403,7 +403,7 @@ const EXAMPLES: Record<string, Example[]> = {
       },
     ],
   ],
-  readwrite_pm_add_status_update: [
+  write_pm_add_status_update: [
     [
       "Add a weekly status update",
       {
@@ -417,7 +417,7 @@ const EXAMPLES: Record<string, Example[]> = {
       },
     ],
   ],
-  readwrite_pm_delete_record: [
+  write_pm_delete_record: [
     [
       "Delete a status update (confirmed)",
       {

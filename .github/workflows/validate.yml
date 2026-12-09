@@ -230,7 +230,7 @@ jobs:
         run: |
           set -euo pipefail
           read_endpoint=/api/v1/itsm/tickets
-          mcp_endpoint="$WEB_URL/api/mcp/readonly/itsm"
+          mcp_endpoint="$WEB_URL/api/mcp/read/itsm"
           mcp_payload='{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'
           wait_for_status() {
             local expected="$1" url="$2" status attempt
@@ -263,11 +263,11 @@ jobs:
             wait_for_status 200 "$mcp_endpoint" "${mcp_headers[@]}" --data "$mcp_payload"
             curl --silent --show-error --fail --max-time 15 "$mcp_endpoint" "${mcp_headers[@]}" --data "$mcp_payload" |
               sed -e 's/^data: //' -e '/^event:/d' |
-              jq -e 'any(.result.tools[]?; .name == "readonly_itsm_list_tickets")' >/dev/null
+              jq -e 'any(.result.tools[]?; .name == "read_itsm_list_tickets")' >/dev/null
           else
             wait_for_status 401 "$mcp_endpoint" "${mcp_headers[@]}" --data "$mcp_payload"
           fi
-          wait_for_status 401 "$WEB_URL/api/mcp/readwrite/itsm" "${mcp_headers[@]}" --data "$mcp_payload"
+          wait_for_status 401 "$WEB_URL/api/mcp/write/itsm" "${mcp_headers[@]}" --data "$mcp_payload"
           token="$(az account get-access-token --scope "${API_SCOPE%/*}/.default" --query accessToken --output tsv)"
           echo "::add-mask::$token"
           curl --fail --header "Authorization: Bearer $token" --output /dev/null "$API_URL$read_endpoint"
@@ -280,7 +280,7 @@ jobs:
             --header "Accept: application/json, text/event-stream" \
             --data "$mcp_payload" |
             sed -e 's/^data: //' -e '/^event:/d' |
-            jq -e 'any(.result.tools[]?; .name == "readonly_itsm_list_tickets")' >/dev/null
+            jq -e 'any(.result.tools[]?; .name == "read_itsm_list_tickets")' >/dev/null
           curl --silent --show-error --fail --header "Authorization: Bearer $token" \
             "$API_URL/api/v1/mcp-activity?page=1&pageSize=1" |
             jq -e '.masked == true' >/dev/null
@@ -294,5 +294,5 @@ jobs:
             echo "## Deployment URLs"
             echo "- Frontend: $WEB_URL"
             echo "- API: $API_URL"
-            echo "- MCP (ITSM READONLY): $mcp_endpoint"
+            echo "- MCP (ITSM READ): $mcp_endpoint"
           } >> "$GITHUB_STEP_SUMMARY"

@@ -16,7 +16,7 @@ The application must implement **all three business use cases** as first-class, 
 
 These are not alternatives from which the developer or user should choose one or two. All three are mandatory deliverables. None may be treated as optional, deferred, a mock-up, or a placeholder.
 
-The implementation is considered incomplete until all three domains have their own realistic seeded data, business rules, REST CRUD capabilities, READONLY and READWRITE MCP tools, frontend data views/editing, tests, and demo flows.
+The implementation is considered incomplete until all three domains have their own realistic seeded data, business rules, REST CRUD capabilities, READ and WRITE MCP tools, frontend data views/editing, tests, and demo flows.
 
 Users select a scenario in the web application. The selected scenario determines the active dataset, dashboard, entities, CRUD operations, MCP tools, and demo prompts.
 
@@ -28,7 +28,7 @@ NovaLabMCP is a simulator, not a production business system. Use convincing fict
 
 1. All three business use cases implemented in one application, with strict domain boundaries.
 2. MCP-first interoperability, independent of any one AI client.
-3. Strict separation between **READONLY** and **READWRITE** MCP capabilities.
+3. Strict separation between **READ** and **WRITE** MCP capabilities.
 4. Realistic, relational, varied fictional business data.
 5. In-memory-only business data; no external database.
 6. Professional web UI for browsing and editing records.
@@ -139,7 +139,7 @@ MCP Clients (GitHub Copilot | Copilot Studio | Foundry | other MCP hosts)
                              |
 +----------------------------v--------------------------------+
 |                    NovaLabMCP MCP Host                      |
-|  READONLY endpoints/catalogs | READWRITE endpoints/catalogs |
+|  READ endpoints/catalogs | WRITE endpoints/catalogs |
 +----------------------------+--------------------------------+
                              |
                     Application services
@@ -178,12 +178,12 @@ Suggested REST routes:
 
 Suggested MCP routes:
 
-- `/mcp/readonly/itsm`
-- `/mcp/readwrite/itsm`
-- `/mcp/readonly/crm`
-- `/mcp/readwrite/crm`
-- `/mcp/readonly/projects`
-- `/mcp/readwrite/projects`
+- `/mcp/read/itsm`
+- `/mcp/write/itsm`
+- `/mcp/read/crm`
+- `/mcp/write/crm`
+- `/mcp/read/projects`
+- `/mcp/write/projects`
 
 Prefer distinct MCP endpoints/servers so a client can be granted only one capability area. They may share the same ASP.NET Core host and application services. Verify exact endpoint/session behavior against the current official C# MCP SDK. If separate endpoints are not practical, preserve strict separate tool catalogs and explain the alternative.
 
@@ -239,25 +239,25 @@ If multiple replicas are enabled, clearly disclose independent per-replica state
 
 Use believable cases: VPN certificate failures, Entra ID conditional-access lockouts, laptop disk-encryption issues, ERP latency, meeting-room equipment failures, and Wi-Fi outages. No lorem ipsum or repetitive placeholder records.
 
-### READONLY tools
+### READ tools
 
-- `readonly_itsm_list_tickets`
-- `readonly_itsm_get_ticket`
-- `readonly_itsm_list_employees`
-- `readonly_itsm_list_teams`
-- `readonly_itsm_list_assets`
-- `readonly_itsm_search_knowledge`
-- `readonly_itsm_get_dashboard`
+- `read_itsm_list_tickets`
+- `read_itsm_get_ticket`
+- `read_itsm_list_employees`
+- `read_itsm_list_teams`
+- `read_itsm_list_assets`
+- `read_itsm_search_knowledge`
+- `read_itsm_get_dashboard`
 
-### READWRITE tools
+### WRITE tools
 
-- `readwrite_itsm_create_ticket`
-- `readwrite_itsm_update_ticket`
-- `readwrite_itsm_assign_ticket`
-- `readwrite_itsm_add_comment`
-- `readwrite_itsm_resolve_ticket`
-- `readwrite_itsm_close_ticket`
-- `readwrite_itsm_delete_ticket`
+- `write_itsm_create_ticket`
+- `write_itsm_update_ticket`
+- `write_itsm_assign_ticket`
+- `write_itsm_add_comment`
+- `write_itsm_resolve_ticket`
+- `write_itsm_close_ticket`
+- `write_itsm_delete_ticket`
 
 ## 7. Use case B — Contoso CRM & Sales
 
@@ -288,29 +288,29 @@ Use believable cases: VPN certificate failures, Entra ID conditional-access lock
 
 Use plausible deal names and amounts, e.g. “Azure Data Platform Modernization”, “Enterprise Identity Consolidation”, and “Customer Service Copilot Pilot”. Use fictional companies and `example.com` email addresses.
 
-### READONLY tools
+### READ tools
 
-- `readonly_crm_list_accounts`
-- `readonly_crm_get_account`
-- `readonly_crm_list_contacts`
-- `readonly_crm_list_leads`
-- `readonly_crm_list_opportunities`
-- `readonly_crm_get_pipeline_summary`
-- `readonly_crm_list_activities`
-- `readonly_crm_search_records`
+- `read_crm_list_accounts`
+- `read_crm_get_account`
+- `read_crm_list_contacts`
+- `read_crm_list_leads`
+- `read_crm_list_opportunities`
+- `read_crm_get_pipeline_summary`
+- `read_crm_list_activities`
+- `read_crm_search_records`
 
-### READWRITE tools
+### WRITE tools
 
-- `readwrite_crm_create_account`
-- `readwrite_crm_update_account`
-- `readwrite_crm_create_contact`
-- `readwrite_crm_update_contact`
-- `readwrite_crm_create_lead`
-- `readwrite_crm_qualify_lead`
-- `readwrite_crm_create_opportunity`
-- `readwrite_crm_update_opportunity`
-- `readwrite_crm_log_activity`
-- `readwrite_crm_delete_record`
+- `write_crm_create_account`
+- `write_crm_update_account`
+- `write_crm_create_contact`
+- `write_crm_update_contact`
+- `write_crm_create_lead`
+- `write_crm_qualify_lead`
+- `write_crm_create_opportunity`
+- `write_crm_update_opportunity`
+- `write_crm_log_activity`
+- `write_crm_delete_record`
 
 Generic delete must validate entity type, record ID, relationships, authorization, and explicit confirmation. Prefer entity-specific delete tools if a generic tool weakens validation or authorization.
 
@@ -344,46 +344,46 @@ Generic delete must validate entity type, record ID, relationships, authorizatio
 
 Use credible examples: “Global ERP Finance Rollout”, “Customer Data Platform”, “Identity Governance Transformation”, “Retail Store Network Modernization”, and “Sales Operations Automation”. Include schedule variance, blocked tasks, budget consumption, and realistic risks.
 
-### READONLY tools
+### READ tools
 
-- `readonly_pm_list_portfolios`
-- `readonly_pm_list_projects`
-- `readonly_pm_get_project`
-- `readonly_pm_list_tasks`
-- `readonly_pm_list_milestones`
-- `readonly_pm_list_risks`
-- `readonly_pm_get_project_health`
-- `readonly_pm_get_portfolio_summary`
+- `read_pm_list_portfolios`
+- `read_pm_list_projects`
+- `read_pm_get_project`
+- `read_pm_list_tasks`
+- `read_pm_list_milestones`
+- `read_pm_list_risks`
+- `read_pm_get_project_health`
+- `read_pm_get_portfolio_summary`
 
-### READWRITE tools
+### WRITE tools
 
-- `readwrite_pm_create_project`
-- `readwrite_pm_update_project`
-- `readwrite_pm_create_task`
-- `readwrite_pm_update_task`
-- `readwrite_pm_assign_task`
-- `readwrite_pm_complete_task`
-- `readwrite_pm_create_milestone`
-- `readwrite_pm_update_milestone`
-- `readwrite_pm_create_risk`
-- `readwrite_pm_update_risk`
-- `readwrite_pm_add_status_update`
-- `readwrite_pm_delete_record`
+- `write_pm_create_project`
+- `write_pm_update_project`
+- `write_pm_create_task`
+- `write_pm_update_task`
+- `write_pm_assign_task`
+- `write_pm_complete_task`
+- `write_pm_create_milestone`
+- `write_pm_update_milestone`
+- `write_pm_create_risk`
+- `write_pm_update_risk`
+- `write_pm_add_status_update`
+- `write_pm_delete_record`
 
 As in CRM, generic delete must validate entity type, relationships, authorization, and explicit confirmation.
 
-## 9. MCP contract — READONLY / READWRITE
+## 9. MCP contract — READ / WRITE
 
 This split is a mandatory architectural and security requirement.
 
-### READONLY area
+### READ area
 
 - List, search, retrieve, aggregate, and report only.
 - Must never mutate business data.
 - May expose read-only resources and prompts.
 - Must not register create, update, delete, assign, resolve, close, qualify, complete, or any other mutation tool.
 
-### READWRITE area
+### WRITE area
 
 - Explicit create, update, delete, assign, resolve, close, qualify, complete, log, and other required mutations.
 - Validate schemas, business rules, relationships, and caller permissions.
@@ -392,11 +392,11 @@ This split is a mandatory architectural and security requirement.
 
 Use names:
 
-- `readonly_itsm_*` / `readwrite_itsm_*`
-- `readonly_crm_*` / `readwrite_crm_*`
-- `readonly_pm_*` / `readwrite_pm_*`
+- `read_itsm_*` / `write_itsm_*`
+- `read_crm_*` / `write_crm_*`
+- `read_pm_*` / `write_pm_*`
 
-Tool descriptions must clearly state READONLY or READWRITE behavior. Input schemas must be typed, bounded, and precise. Prefer structured results with stable IDs and human-readable summaries.
+Tool descriptions must clearly state READ or WRITE behavior. Input schemas must be typed, bounded, and precise. Prefer structured results with stable IDs and human-readable summaries.
 
 Where supported by the official SDK, annotate read tools accurately (`readOnlyHint=true`, `destructiveHint=false`, `idempotentHint=true` only when true). Write tools must set `readOnlyHint=false`; destructive tools must set `destructiveHint=true`. Annotations are hints, not security controls.
 
@@ -404,9 +404,9 @@ For every write: validate input; authenticate and authorize; require explicit co
 
 ### Resources and prompts
 
-READONLY may expose domain glossaries, status definitions, team ownership, ITSM SLA policy, CRM stage guidance, project health definitions, and risk scoring.
+READ may expose domain glossaries, status definitions, team ownership, ITSM SLA policy, CRM stage guidance, project health definitions, and risk scoring.
 
-Prompts should be domain-specific and guide the model to use READONLY tools for analysis before proposing a mutation. Prompts must never bypass READWRITE permissions or confirmation.
+Prompts should be domain-specific and guide the model to use READ tools for analysis before proposing a mutation. Prompts must never bypass WRITE permissions or confirmation.
 
 Suggested prompts:
 
@@ -425,7 +425,7 @@ Capture:
 - Event ID.
 - UTC start and completion timestamps.
 - Correlation/trace ID.
-- Capability area: READONLY or READWRITE.
+- Capability area: READ or WRITE.
 - Scenario: ITSM, CRM, or PROJECTS.
 - Tool/command name.
 - Caller/client identity when available (safe identifier only).
@@ -449,7 +449,7 @@ Expose live events through SignalR or SSE. The **MCP Command Center** must updat
 - Event count retained in the current buffer.
 - Newest-first event list with timestamp, capability badge, scenario, tool, caller, duration, and outcome.
 - Search by tool, scenario, caller, correlation ID, or text.
-- Filters for READONLY/READWRITE, scenario, outcome, and time range.
+- Filters for READ/WRITE, scenario, outcome, and time range.
 - Toggle to hide/show successful calls.
 - Expandable detail view with safe input/result summaries and error information.
 - Copy event JSON and correlation ID.
@@ -458,7 +458,7 @@ Expose live events through SignalR or SSE. The **MCP Command Center** must updat
 
 “Full log” means all event objects retained in the bounded in-memory buffer, not unlimited history. Show the retention limit and ephemeral nature in the UI. Avoid disruptive reordering while a user inspects an event; allow pause or pinning.
 
-Protect the activity stream and event details with authentication and authorization. READONLY-only users must not automatically see sensitive READWRITE event details. Redact payload summaries.
+Protect the activity stream and event details with authentication and authorization. READ-only users must not automatically see sensitive WRITE event details. Redact payload summaries.
 
 Suggested endpoints:
 
@@ -516,14 +516,14 @@ For every entity, provide a paginated list and record detail view. Support creat
 
 ### MCP Command Center
 
-Make MCP observability a first-class navigation item, not a hidden developer console. Include filters, main event list, detail drawer, live state, and clear READONLY/READWRITE distinction. A compact recent-activity widget may also appear on dashboards.
+Make MCP observability a first-class navigation item, not a hidden developer console. Include filters, main event list, detail drawer, live state, and clear READ/WRITE distinction. A compact recent-activity widget may also appear on dashboards.
 
 ## 13. Security and authorization
 
 Suggested roles:
 
-- `DemoViewer`: view UI and invoke READONLY MCP tools.
-- `DemoEditor`: viewer plus permitted READWRITE operations.
+- `DemoViewer`: view UI and invoke READ MCP tools.
+- `DemoEditor`: viewer plus permitted WRITE operations.
 - `DemoAdmin`: editor plus reset data and view all log details.
 
 Requirements:
@@ -532,8 +532,8 @@ Requirements:
 - Prefer Microsoft Entra ID for Azure-hosted deployments; use managed identity for Azure resource access.
 - Local demo authentication may use fake identities/roles, but must be isolated and disabled in production.
 - Enforce permissions in backend services and MCP endpoints.
-- READONLY endpoint must reject mutation requests even if a client crafts them manually.
-- READWRITE endpoint must expose only the write catalog if strict endpoint separation is used.
+- READ endpoint must reject mutation requests even if a client crafts them manually.
+- WRITE endpoint must expose only the write catalog if strict endpoint separation is used.
 - Never trust caller-supplied role/user IDs.
 - Protect activity stream and log detail endpoints.
 - Require confirmation for destructive actions and reset.
@@ -633,8 +633,8 @@ Write tests with each feature.
 
 **MCP**
 
-- READONLY endpoint registers only READONLY tools.
-- READWRITE endpoint registers only READWRITE tools.
+- READ endpoint registers only READ tools.
+- WRITE endpoint registers only WRITE tools.
 - All schemas discoverable and valid.
 - Read tools never mutate data.
 - Write tools mutate only after validation and authorization.
@@ -655,7 +655,7 @@ Write tests with each feature.
 
 **End-to-end**
 
-- At least one READONLY and one READWRITE flow per scenario.
+- At least one READ and one WRITE flow per scenario.
 - Verify MCP changes are visible in UI and UI changes are visible to MCP.
 - Run lint, build, tests, and exercise the feature. Report exact commands and results.
 
@@ -667,7 +667,7 @@ Write tests with each feature.
 2. Assign an unassigned VPN incident to Network Operations.
 3. Add an internal investigation note.
 4. Resolve an incident with a resolution summary.
-5. Inspect corresponding READONLY and READWRITE log events.
+5. Inspect corresponding READ and WRITE log events.
 
 **CRM & Sales**
 
@@ -726,19 +726,19 @@ The milestones are an implementation sequence, not a reduction in scope: **Miles
 ### Milestone 2 — IT Service Desk domain (mandatory)
 
 - Fully implement the Contoso IT Service Desk domain.
-- Model, business rules, services, realistic relational seed data, REST CRUD endpoints, READONLY/READWRITE MCP tools, tests, and repeatable demo flows.
+- Model, business rules, services, realistic relational seed data, REST CRUD endpoints, READ/WRITE MCP tools, tests, and repeatable demo flows.
 - Do not proceed with a placeholder-only implementation.
 
 ### Milestone 3 — CRM & Sales domain (mandatory)
 
 - Fully implement the Contoso CRM & Sales domain.
-- Model, business rules, services, realistic relational seed data, REST CRUD endpoints, READONLY/READWRITE MCP tools, tests, and repeatable demo flows.
+- Model, business rules, services, realistic relational seed data, REST CRUD endpoints, READ/WRITE MCP tools, tests, and repeatable demo flows.
 - Preserve CRM-specific validation and relationships; do not reuse ITSM entities as substitutes.
 
 ### Milestone 4 — Project Management domain (mandatory)
 
 - Fully implement the Contoso Project Management domain.
-- Model, business rules, services, realistic relational seed data, REST CRUD endpoints, READONLY/READWRITE MCP tools, tests, and repeatable demo flows.
+- Model, business rules, services, realistic relational seed data, REST CRUD endpoints, READ/WRITE MCP tools, tests, and repeatable demo flows.
 - Preserve project, milestone, task, dependency, risk, and team relationships; do not reuse CRM or ITSM entities as substitutes.
 
 **Domain completion gate:** Before moving to the frontend integration/release sign-off, verify that A, B, and C each work end-to-end through both REST and MCP, have their own seeded data and UI navigation, and pass their domain tests. A milestone may be developed in sequence, but no domain is optional and the overall delivery is not complete until all three pass this gate.
@@ -784,9 +784,9 @@ The milestones are an implementation sequence, not a reduction in scope: **Miles
 - [ ] Data store is in-memory only; no external database is used.
 - [ ] UI clearly states data resets on process restart.
 - [ ] Backend is C# / ASP.NET Core on .NET 10 LTS.
-- [ ] MCP READONLY and READWRITE are distinct capability surfaces.
-- [ ] READONLY exposes no mutation tools.
-- [ ] READWRITE exposes explicit mutation tools with server-side authorization.
+- [ ] MCP READ and WRITE are distinct capability surfaces.
+- [ ] READ exposes no mutation tools.
+- [ ] WRITE exposes explicit mutation tools with server-side authorization.
 - [ ] Every MCP command, including failures and denied calls, is logged centrally.
 - [ ] MCP activity is streamed to the UI in real time.
 - [ ] Command Center displays retained event details with filters and pagination.
@@ -814,7 +814,7 @@ This document is the implementation contract and supersedes earlier single-domai
 4. Backend must be C# / ASP.NET Core. Do not implement it in TypeScript or Node.js.
 5. Do not introduce a database, ORM, migration system, or external persistence.
 6. Implement all three required use cases: IT Service Desk, CRM & Sales, and Project Management. Keep their domain modules separate while sharing common infrastructure; do not drop or defer any domain.
-7. Keep READONLY and READWRITE MCP catalogs strictly separate; test the catalogs themselves.
+7. Keep READ and WRITE MCP catalogs strictly separate; test the catalogs themselves.
 8. Centralize MCP command logging so every tool invocation is captured automatically.
 9. Keep business rules in application/domain services; REST and MCP handlers are adapters.
 10. Enforce authorization on the server; annotations and prompts are not security controls.

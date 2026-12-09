@@ -5,25 +5,25 @@ servers. Each capability/scenario is a separate endpoint:
 
 | Capability | IT Service Desk | CRM & Sales | Project Management |
 |---|---|---|---|
-| READONLY | `/mcp/readonly/itsm` | `/mcp/readonly/crm` | `/mcp/readonly/projects` |
-| READWRITE | `/mcp/readwrite/itsm` | `/mcp/readwrite/crm` | `/mcp/readwrite/projects` |
+| READ | `/mcp/read/itsm` | `/mcp/read/crm` | `/mcp/read/projects` |
+| WRITE | `/mcp/write/itsm` | `/mcp/write/crm` | `/mcp/write/projects` |
 
 The frontend's **MCP connection** card shows a copyable absolute URL. It
-defaults to READONLY for the active scenario; in **MCP Editor**, it follows
+defaults to READ for the active scenario; in **MCP Editor**, it follows
 the selected capability. In Azure, this URL uses the frontend's
 `/api/mcp/...` proxy and requires an Entra API bearer token, except for
-anonymous READONLY access described below.
+anonymous READ access described below.
 
-## Anonymous READONLY access
+## Anonymous READ access
 
 When the [anonymous sample-data setting](deployment.md)
 (`anonymousConnectionEnabled`) is on, a request with no `Authorization` header
-to `/mcp/readonly/{scenario}` is served as the `Anonymous visitor` principal
+to `/mcp/read/{scenario}` is served as the `Anonymous visitor` principal
 with the `AnonymousReader` role. That pipeline reads the isolated anonymous
 sample store, so it never sees changes made by signed-in users. Anonymous
-calls are recorded in MCP activity. READWRITE endpoints, and any request with
+calls are recorded in MCP activity. WRITE endpoints, and any request with
 an invalid `Authorization` header, still return `401`. With the setting off,
-READONLY endpoints also return `401`.
+READ endpoints also return `401`.
 
 ## Authorization metadata and Origin checks
 
@@ -49,37 +49,37 @@ Origins are never derived from the request's `Host`. Requests without
 
 ## Server metadata and tool annotations
 
-Each endpoint reports `serverInfo` (for example `NovaLabMCP ITSM READONLY`,
+Each endpoint reports `serverInfo` (for example `NovaLabMCP ITSM READ`,
 version, and title) and endpoint-specific `instructions` on `initialize`.
 Every tool declares a `title`, parameter descriptions, and annotations:
-READONLY tools are `readOnlyHint: true, idempotentHint: true`; create/add/log
+READ tools are `readOnlyHint: true, idempotentHint: true`; create/add/log
 tools are non-destructive and non-idempotent; update/assign tools and
 close/delete tools are `destructiveHint: true`. All tools set
 `openWorldHint: false`.
 
 `GET /api/v1/mcp/operations/{scenario}` returns the registered tools for a
-scenario (READONLY first), sourced from the same SDK tool objects as
+scenario (READ first), sourced from the same SDK tool objects as
 `tools/list`: `name`, `title`, `description`, `capability`, `endpoint`,
 `method` (`tools/call`), the exact `inputSchema`, and `annotations`. It uses
 the same access rules as record reads.
 
 `tools/list` returns only the registered catalog for that endpoint. Names are
-prefixed `readonly_itsm_`/`readwrite_itsm_`,
-`readonly_crm_`/`readwrite_crm_`, or
-`readonly_pm_`/`readwrite_pm_`. The REST catalog routes expose the corresponding
+prefixed `read_itsm_`/`write_itsm_`,
+`read_crm_`/`write_crm_`, or
+`read_pm_`/`write_pm_`. The REST catalog routes expose the corresponding
 tool names for the UI and client setup.
 
 ## Representative tools
 
-- ITSM: `readonly_itsm_list_tickets`, `readonly_itsm_get_dashboard`,
-  `readwrite_itsm_create_ticket`, `readwrite_itsm_assign_ticket`,
-  `readwrite_itsm_resolve_ticket`, `readwrite_itsm_close_ticket`.
-- CRM: `readonly_crm_list_accounts`, `readonly_crm_get_pipeline_summary`,
-  `readwrite_crm_create_lead`, `readwrite_crm_qualify_lead`,
-  `readwrite_crm_update_opportunity`.
-- Projects: `readonly_pm_list_projects`, `readonly_pm_get_project_health`,
-  `readwrite_pm_create_task`, `readwrite_pm_assign_task`,
-  `readwrite_pm_complete_task`, `readwrite_pm_add_status_update`.
+- ITSM: `read_itsm_list_tickets`, `read_itsm_get_dashboard`,
+  `write_itsm_create_ticket`, `write_itsm_assign_ticket`,
+  `write_itsm_resolve_ticket`, `write_itsm_close_ticket`.
+- CRM: `read_crm_list_accounts`, `read_crm_get_pipeline_summary`,
+  `write_crm_create_lead`, `write_crm_qualify_lead`,
+  `write_crm_update_opportunity`.
+- Projects: `read_pm_list_projects`, `read_pm_get_project_health`,
+  `write_pm_create_task`, `write_pm_assign_task`,
+  `write_pm_complete_task`, `write_pm_add_status_update`.
 
 Each tool validates its bounded input through the shared store. List tools
 (`list_*` and `search_knowledge`) accept `page`, `pageSize` (1-50), `query`,
@@ -93,14 +93,14 @@ High-impact operations require an explicit `confirm` argument.
 
 Validation, not-found, conflict, and authorization failures are returned as a
 `CallToolResult` with `isError: true` and a safe message the model can act on,
-for example `An error occurred invoking 'readonly_itsm_list_tickets': order
+for example `An error occurred invoking 'read_itsm_list_tickets': order
 must be "asc" or "desc".` Missing required arguments are reported the same
 way. Unknown tools and malformed JSON-RPC requests return JSON-RPC errors.
 
 Every recorded activity event includes `url`, the public URL of the MCP
 endpoint that was called (without query string, at most 300 characters).
 
-READONLY endpoints also expose a domain glossary through `resources/list` and
+READ endpoints also expose a domain glossary through `resources/list` and
 `resources/read`, plus three analysis prompts through `prompts/list` and
 `prompts/get`:
 
@@ -111,8 +111,8 @@ READONLY endpoints also expose a domain glossary through `resources/list` and
 - Projects: `novalabmcp://projects/glossary`, `portfolio_health_review`,
   `project_risk_assessment`, `weekly_status_report`.
 
-Prompts direct clients to use READONLY tools for investigation; they do not
-authorize or perform mutations. READWRITE endpoints do not register resources
+Prompts direct clients to use READ tools for investigation; they do not
+authorize or perform mutations. WRITE endpoints do not register resources
 or prompts.
 
 ## Local test
@@ -120,7 +120,7 @@ or prompts.
 Start the API in Development, then list the ITSM read-only tools:
 
 ```bash
-curl -sS http://localhost:5290/mcp/readonly/itsm \
+curl -sS http://localhost:5290/mcp/read/itsm \
   -H 'Content-Type: application/json' \
   -H 'Accept: application/json, text/event-stream' \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'
@@ -129,14 +129,14 @@ curl -sS http://localhost:5290/mcp/readonly/itsm \
 Invoke a tool:
 
 ```bash
-curl -sS http://localhost:5290/mcp/readonly/itsm \
+curl -sS http://localhost:5290/mcp/read/itsm \
   -H 'Content-Type: application/json' \
   -H 'Accept: application/json, text/event-stream' \
-  -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"readonly_itsm_list_tickets","arguments":{"page":1,"pageSize":10}}}'
+  -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"read_itsm_list_tickets","arguments":{"page":1,"pageSize":10}}}'
 ```
 
 Run `bash tests/smoke-test.sh` to verify REST seed data, all six catalogs,
 read-only calls, tool annotations, sorting, authorized writes, a denied write,
 and activity capture with URLs across all three domains. After a Release build,
 `bash tests/anonymous-read-smoke.sh` checks the production-mode anonymous REST
-and READONLY MCP boundaries, masking, metadata, and Origin rules.
+and READ MCP boundaries, masking, metadata, and Origin rules.

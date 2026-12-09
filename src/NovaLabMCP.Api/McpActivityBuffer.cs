@@ -197,7 +197,7 @@ public static class McpToolCalls
         string? order = null,
         string? filterBy = null,
         string? filter = null) =>
-        activity.Track(caller, "READONLY", scenario, tool, McpActivityBuffer.Summary(new
+        activity.Track(caller, "READ", scenario, tool, McpActivityBuffer.Summary(new
         {
             page,
             pageSize,
@@ -218,7 +218,7 @@ public static class McpToolCalls
         });
 
     public static string Get(ScenarioStore store, McpActivityBuffer activity, ClaimsPrincipal caller, string scenario, string entity, string id, string tool) =>
-        activity.Track(caller, "READONLY", scenario, tool, McpActivityBuffer.Summary(new { id }), () =>
+        activity.Track(caller, "READ", scenario, tool, McpActivityBuffer.Summary(new { id }), () =>
         {
             RequireRole(caller, "DemoViewer");
             return store.Get(scenario, entity, id)?.ToJsonString() ?? throw new KeyNotFoundException("Record not found.");
@@ -236,7 +236,7 @@ public static class McpToolCalls
         System.Text.Json.Nodes.JsonObject? fields = null,
         bool confirm = false)
     {
-        return activity.Track(caller, "READWRITE", scenario, tool, McpActivityBuffer.Summary(new { entity, id, fieldsPresent = fields is not null, confirm }), () =>
+        return activity.Track(caller, "WRITE", scenario, tool, McpActivityBuffer.Summary(new { entity, id, fieldsPresent = fields is not null, confirm }), () =>
         {
             RequireRole(caller, "DemoEditor");
             if (operation is "delete" or "close" or "complete" && !confirm)

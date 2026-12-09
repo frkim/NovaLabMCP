@@ -90,7 +90,7 @@ type ActivitySortKey =
   | "caller"
   | "durationMs"
   | "outcome";
-type McpCapability = "readonly" | "readwrite";
+type McpCapability = "read" | "write";
 type McpAnnotations = {
   readOnlyHint?: boolean;
   destructiveHint?: boolean;
@@ -105,7 +105,7 @@ type McpTool = {
   annotations?: McpAnnotations;
 };
 type McpOperation = McpTool & {
-  capability: "READONLY" | "READWRITE";
+  capability: "READ" | "WRITE";
   endpoint: string;
   method: string;
 };
@@ -234,25 +234,25 @@ function McpConnection({
 }
 const MCP_PRESETS: Record<ScenarioId, Record<McpCapability, McpPreset[]>> = {
   itsm: {
-    readonly: [
+    read: [
       {
         id: "tickets",
         label: "List recent tickets",
-        tool: "readonly_itsm_list_tickets",
+        tool: "read_itsm_list_tickets",
         arguments: { page: 1, pageSize: 10 },
       },
       {
         id: "dashboard",
         label: "Get service desk dashboard",
-        tool: "readonly_itsm_get_dashboard",
+        tool: "read_itsm_get_dashboard",
         arguments: {},
       },
     ],
-    readwrite: [
+    write: [
       {
         id: "create-ticket",
         label: "Create a sample ticket",
-        tool: "readwrite_itsm_create_ticket",
+        tool: "write_itsm_create_ticket",
         arguments: {
           ticket: {
             title: "MCP editor sample ticket",
@@ -266,49 +266,49 @@ const MCP_PRESETS: Record<ScenarioId, Record<McpCapability, McpPreset[]>> = {
     ],
   },
   crm: {
-    readonly: [
+    read: [
       {
         id: "accounts",
         label: "List accounts",
-        tool: "readonly_crm_list_accounts",
+        tool: "read_crm_list_accounts",
         arguments: { page: 1, pageSize: 10 },
       },
       {
         id: "pipeline",
         label: "Get pipeline summary",
-        tool: "readonly_crm_get_pipeline_summary",
+        tool: "read_crm_get_pipeline_summary",
         arguments: {},
       },
     ],
-    readwrite: [
+    write: [
       {
         id: "create-lead",
         label: "Create a sample lead",
-        tool: "readwrite_crm_create_lead",
+        tool: "write_crm_create_lead",
         arguments: { lead: { name: "MCP editor sample lead" } },
       },
     ],
   },
   projects: {
-    readonly: [
+    read: [
       {
         id: "projects",
         label: "List projects",
-        tool: "readonly_pm_list_projects",
+        tool: "read_pm_list_projects",
         arguments: { page: 1, pageSize: 10 },
       },
       {
         id: "portfolio",
         label: "Get portfolio summary",
-        tool: "readonly_pm_get_portfolio_summary",
+        tool: "read_pm_get_portfolio_summary",
         arguments: {},
       },
     ],
-    readwrite: [
+    write: [
       {
         id: "create-task",
         label: "Create a sample task",
-        tool: "readwrite_pm_create_task",
+        tool: "write_pm_create_task",
         arguments: {
           task: {
             name: "MCP editor sample task",
@@ -530,12 +530,12 @@ export default function Home() {
   const [operationResult, setOperationResult] = useState<unknown>(null);
   const [operationError, setOperationError] = useState("");
   const [operationLoading, setOperationLoading] = useState(false);
-  const [mcpCapability, setMcpCapability] = useState<McpCapability>("readonly");
+  const [mcpCapability, setMcpCapability] = useState<McpCapability>("read");
   const [mcpTools, setMcpTools] = useState<McpTool[]>([]);
-  const [mcpTool, setMcpTool] = useState(MCP_PRESETS.itsm.readonly[0].tool);
-  const [mcpPreset, setMcpPreset] = useState(MCP_PRESETS.itsm.readonly[0].id);
+  const [mcpTool, setMcpTool] = useState(MCP_PRESETS.itsm.read[0].tool);
+  const [mcpPreset, setMcpPreset] = useState(MCP_PRESETS.itsm.read[0].id);
   const [mcpArguments, setMcpArguments] = useState(
-    JSON.stringify(MCP_PRESETS.itsm.readonly[0].arguments, null, 2),
+    JSON.stringify(MCP_PRESETS.itsm.read[0].arguments, null, 2),
   );
   const [mcpSuggestion, setMcpSuggestion] = useState("");
   const [mcpResult, setMcpResult] = useState("");
@@ -555,11 +555,11 @@ export default function Home() {
     entraEnabled && settings?.anonymousConnectionEnabled === true && !account;
   const awaitingSignIn =
     entraEnabled && (!authReady || (!account && !isAnonymous));
-  const anonymousReadWrite = isAnonymous && mcpCapability === "readwrite";
+  const anonymousWrite = isAnonymous && mcpCapability === "write";
   const mcpEndpoint = mcpPath(scenario, mcpCapability);
   const connectionEndpoint = isMcpEditor
     ? mcpEndpoint
-    : mcpPath(scenario, "readonly");
+    : mcpPath(scenario, "read");
   const mcpPresets = MCP_PRESETS[scenario][mcpCapability];
   const displayedMcpPreset =
     mcpPresets.find((preset) => preset.id === mcpPreset)?.id ?? "";
@@ -729,7 +729,7 @@ export default function Home() {
   }
 
   useEffect(() => {
-    if (!isMcpEditor || awaitingSignIn || anonymousReadWrite) {
+    if (!isMcpEditor || awaitingSignIn || anonymousWrite) {
       setMcpTools([]);
       return;
     }
@@ -770,7 +770,7 @@ export default function Home() {
       active = false;
     };
   }, [
-    anonymousReadWrite,
+    anonymousWrite,
     awaitingSignIn,
     getRequestHeaders,
     isMcpEditor,
@@ -844,7 +844,7 @@ export default function Home() {
   }
 
   function canCallOperation(operation: McpOperation) {
-    return operation.capability === "READONLY" ? !awaitingSignIn : canWrite;
+    return operation.capability === "READ" ? !awaitingSignIn : canWrite;
   }
 
   function openOperation(operation: McpOperation) {
@@ -1276,8 +1276,8 @@ export default function Home() {
                 }
               >
                 <MenuItem value="">All capabilities</MenuItem>
-                <MenuItem value="READONLY">READONLY</MenuItem>
-                <MenuItem value="READWRITE">READWRITE</MenuItem>
+                <MenuItem value="READ">READ</MenuItem>
+                <MenuItem value="WRITE">WRITE</MenuItem>
               </Select>
             </FormControl>
           </Stack>
@@ -1327,7 +1327,7 @@ export default function Home() {
                             size="small"
                             label={operation.capability}
                             color={
-                              operation.capability === "READWRITE"
+                              operation.capability === "WRITE"
                                 ? "warning"
                                 : "primary"
                             }
@@ -1370,8 +1370,8 @@ export default function Home() {
                           title={
                             callable
                               ? "Call this operation"
-                              : operation.capability === "READWRITE"
-                                ? "Sign in with the DemoEditor or DemoAdmin role to call READWRITE operations."
+                              : operation.capability === "WRITE"
+                                ? "Sign in with the DemoEditor or DemoAdmin role to call WRITE operations."
                                 : "Sign in to call this operation."
                           }
                         >
@@ -1713,7 +1713,7 @@ export default function Home() {
             anonymousRead={
               entraEnabled &&
               settings?.anonymousConnectionEnabled === true &&
-              connectionEndpoint.includes("/readonly/")
+              connectionEndpoint.includes("/read/")
             }
           />
 
@@ -1730,8 +1730,8 @@ export default function Home() {
               {isAnonymous ? (
                 <>
                   <strong>Anonymous read-only access.</strong> You are viewing
-                  sample records and can call READONLY MCP tools against them.
-                  Sign in to use READWRITE tools or make changes.
+                  sample records and can call READ MCP tools against them.
+                  Sign in to use WRITE tools or make changes.
                 </>
               ) : (
                 <>
@@ -1763,11 +1763,11 @@ export default function Home() {
                           )
                         }
                       >
-                        <MenuItem value="readonly">READONLY</MenuItem>
-                        <MenuItem value="readwrite">
+                        <MenuItem value="read">READ</MenuItem>
+                        <MenuItem value="write">
                           {isAnonymous
-                            ? "READWRITE (sign-in required)"
-                            : "READWRITE"}
+                            ? "WRITE (sign-in required)"
+                            : "WRITE"}
                         </MenuItem>
                       </Select>
                     </FormControl>
@@ -1890,8 +1890,8 @@ export default function Home() {
                     </Tooltip>
                   </Stack>
                   <Typography variant="caption" color="text.secondary">
-                    {anonymousReadWrite
-                      ? "Sign in with a DemoEditor account to list and call READWRITE tools."
+                    {anonymousWrite
+                      ? "Sign in with a DemoEditor account to list and call WRITE tools."
                       : (selectedMcpTool?.description ??
                         "Loading tools from the selected MCP endpoint.")}
                   </Typography>
@@ -1916,9 +1916,9 @@ export default function Home() {
                       ))}
                     </Stack>
                   )}
-                  {mcpCapability === "readwrite" && (
+                  {mcpCapability === "write" && (
                     <Alert severity="warning">
-                      READWRITE calls can change the in-memory demo data. The
+                      WRITE calls can change the in-memory demo data. The
                       sample query creates a new record.
                     </Alert>
                   )}
@@ -1945,7 +1945,7 @@ export default function Home() {
                     <Button
                       variant="contained"
                       onClick={() => void runMcpQuery()}
-                      disabled={mcpLoading || !mcpTool || anonymousReadWrite}
+                      disabled={mcpLoading || !mcpTool || anonymousWrite}
                     >
                       {mcpLoading ? "Running…" : "Run query"}
                     </Button>
@@ -2015,8 +2015,8 @@ export default function Home() {
                         }
                       >
                         <MenuItem value="">All capabilities</MenuItem>
-                        <MenuItem value="READONLY">READONLY</MenuItem>
-                        <MenuItem value="READWRITE">READWRITE</MenuItem>
+                        <MenuItem value="READ">READ</MenuItem>
+                        <MenuItem value="WRITE">WRITE</MenuItem>
                       </Select>
                     </FormControl>
                     <FormControl size="small" sx={{ minWidth: 130 }}>
@@ -2080,7 +2080,7 @@ export default function Home() {
                   <Box sx={{ py: 8, textAlign: "center" }}>
                     <Typography variant="h6">No MCP activity yet</Typography>
                     <Typography color="text.secondary">
-                      Invoke a tool through one of the READONLY or READWRITE
+                      Invoke a tool through one of the READ or WRITE
                       endpoints to see its event here.
                     </Typography>
                   </Box>
@@ -2143,7 +2143,7 @@ export default function Home() {
                                 size="small"
                                 label={item.capability}
                                 color={
-                                  item.capability === "READWRITE"
+                                  item.capability === "WRITE"
                                     ? "warning"
                                     : "primary"
                                 }
@@ -2240,7 +2240,7 @@ export default function Home() {
                     <Typography variant="overline" color="text.secondary">
                       MCP SURFACES
                     </Typography>
-                    <Typography variant="h6">READONLY + READWRITE</Typography>
+                    <Typography variant="h6">READ + WRITE</Typography>
                     <Typography variant="caption" color="text.secondary">
                       Separate endpoints · Streamable HTTP
                     </Typography>
@@ -2593,7 +2593,7 @@ export default function Home() {
                   size="small"
                   label={selectedOperation.capability}
                   color={
-                    selectedOperation.capability === "READWRITE"
+                    selectedOperation.capability === "WRITE"
                       ? "warning"
                       : "primary"
                   }
@@ -2675,9 +2675,9 @@ export default function Home() {
                   },
                 }}
               />
-              {selectedOperation.capability === "READWRITE" && (
+              {selectedOperation.capability === "WRITE" && (
                 <Alert severity="warning">
-                  READWRITE operations change the in-memory demo data.
+                  WRITE operations change the in-memory demo data.
                 </Alert>
               )}
               {operationError && (

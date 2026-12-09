@@ -152,13 +152,13 @@ api.MapGet("/scenarios", () => Results.Ok(store.Scenarios()))
 
 api.MapGet("/mcp/catalog/{capability}/{scenario}", (string capability, string scenario) =>
 {
-    if (!ScenarioStore.Entities.ContainsKey(scenario) || capability is not ("readonly" or "readwrite"))
+    if (!ScenarioStore.Entities.ContainsKey(scenario) || capability is not ("read" or "write"))
     {
         return Results.NotFound();
     }
 
-    var prefix = capability == "readonly" ? $"readonly_{(scenario == "projects" ? "pm" : scenario)}_" :
-        $"readwrite_{(scenario == "projects" ? "pm" : scenario)}_";
+    var prefix = capability == "read" ? $"read_{(scenario == "projects" ? "pm" : scenario)}_" :
+        $"write_{(scenario == "projects" ? "pm" : scenario)}_";
     var tools = McpCatalog.Tools.Where(tool => tool.StartsWith(prefix, StringComparison.Ordinal)).ToArray();
     return Results.Ok(new { scenario, capability = capability.ToUpperInvariant(), tools });
 })
@@ -459,7 +459,7 @@ api.MapGet("/mcp/operations/{scenario}", (HttpContext context, string scenario) 
 })
 .AllowAnonymous()
 .WithName("ListMcpOperations")
-.WithSummary("Returns the registered MCP tools for a scenario, with input schemas and annotations, READONLY first.");
+.WithSummary("Returns the registered MCP tools for a scenario, with input schemas and annotations, READ first.");
 
 app.MapGet("/.well-known/oauth-protected-resource", (HttpContext context) => ProtectedResourceMetadata(context, null, null))
     .AllowAnonymous()
@@ -476,7 +476,7 @@ IResult ProtectedResourceMetadata(HttpContext context, string? capability, strin
 {
     context.Response.Headers.CacheControl = "no-store";
     // Demo authentication has no OAuth authorization server to advertise.
-    if (demoAuthEnabled || capability is not null && (capability is not ("readonly" or "readwrite") || !ScenarioStore.Entities.ContainsKey(scenario!)))
+    if (demoAuthEnabled || capability is not null && (capability is not ("read" or "write") || !ScenarioStore.Entities.ContainsKey(scenario!)))
     {
         return Results.NotFound();
     }
@@ -492,12 +492,12 @@ IResult ProtectedResourceMetadata(HttpContext context, string? capability, strin
     });
 }
 
-MapMcpEndpoint<ItsmReadOnlyTools>(app, "/mcp/readonly/itsm");
-MapMcpEndpoint<ItsmReadWriteTools>(app, "/mcp/readwrite/itsm");
-MapMcpEndpoint<CrmReadOnlyTools>(app, "/mcp/readonly/crm");
-MapMcpEndpoint<CrmReadWriteTools>(app, "/mcp/readwrite/crm");
-MapMcpEndpoint<ProjectReadOnlyTools>(app, "/mcp/readonly/projects");
-MapMcpEndpoint<ProjectReadWriteTools>(app, "/mcp/readwrite/projects");
+MapMcpEndpoint<ItsmReadOnlyTools>(app, "/mcp/read/itsm");
+MapMcpEndpoint<ItsmReadWriteTools>(app, "/mcp/write/itsm");
+MapMcpEndpoint<CrmReadOnlyTools>(app, "/mcp/read/crm");
+MapMcpEndpoint<CrmReadWriteTools>(app, "/mcp/write/crm");
+MapMcpEndpoint<ProjectReadOnlyTools>(app, "/mcp/read/projects");
+MapMcpEndpoint<ProjectReadWriteTools>(app, "/mcp/write/projects");
 
 app.Run();
 
@@ -509,7 +509,7 @@ void MapMcpEndpoint<TTools>(WebApplication app, string path)
     var scenario = segments[2];
     var main = BuildMcpPipeline<TTools>(capability, scenario, store);
     // Anonymous readers get a separate pipeline bound to the isolated anonymous data store.
-    var anonymous = capability == "readonly" ? BuildMcpPipeline<TTools>(capability, scenario, anonymousStore) : null;
+    var anonymous = capability == "read" ? BuildMcpPipeline<TTools>(capability, scenario, anonymousStore) : null;
 
     var operations = mcpOperations.TryGetValue(scenario, out var existing) ? existing : mcpOperations[scenario] = [];
     operations.AddRange(main.App.Services.GetServices<McpServerTool>().Select(tool => McpOperation.From(tool.ProtocolTool, capability, path)));
@@ -561,7 +561,7 @@ McpPipeline BuildMcpPipeline<TTools>(string capability, string scenario, Scenari
         .WithHttpTransport(options => options.SessionMode = HttpServerSessionMode.Stateless)
         .WithRequestFilters(filters => filters.AddCallToolFilter(McpServerText.RequireArguments))
         .WithTools<TTools>();
-    if (capability == "readonly")
+    if (capability == "read")
     {
         switch (scenario)
         {
@@ -595,19 +595,19 @@ public static class McpCatalog
 {
     public static readonly string[] Tools =
     [
-        "readonly_itsm_list_tickets", "readonly_itsm_get_ticket", "readonly_itsm_list_employees", "readonly_itsm_list_teams",
-        "readonly_itsm_list_assets", "readonly_itsm_search_knowledge", "readonly_itsm_get_dashboard",
-        "readwrite_itsm_create_ticket", "readwrite_itsm_update_ticket", "readwrite_itsm_assign_ticket", "readwrite_itsm_add_comment",
-        "readwrite_itsm_resolve_ticket", "readwrite_itsm_close_ticket", "readwrite_itsm_delete_ticket",
-        "readonly_crm_list_accounts", "readonly_crm_get_account", "readonly_crm_list_contacts", "readonly_crm_list_leads",
-        "readonly_crm_list_opportunities", "readonly_crm_get_pipeline_summary", "readonly_crm_list_activities", "readonly_crm_search_records",
-        "readwrite_crm_create_account", "readwrite_crm_update_account", "readwrite_crm_create_contact", "readwrite_crm_update_contact",
-        "readwrite_crm_create_lead", "readwrite_crm_qualify_lead", "readwrite_crm_create_opportunity", "readwrite_crm_update_opportunity",
-        "readwrite_crm_log_activity", "readwrite_crm_delete_record",
-        "readonly_pm_list_portfolios", "readonly_pm_list_projects", "readonly_pm_get_project", "readonly_pm_list_tasks",
-        "readonly_pm_list_milestones", "readonly_pm_list_risks", "readonly_pm_get_project_health", "readonly_pm_get_portfolio_summary",
-        "readwrite_pm_create_project", "readwrite_pm_update_project", "readwrite_pm_create_task", "readwrite_pm_update_task",
-        "readwrite_pm_assign_task", "readwrite_pm_complete_task", "readwrite_pm_create_milestone", "readwrite_pm_update_milestone",
-        "readwrite_pm_create_risk", "readwrite_pm_update_risk", "readwrite_pm_add_status_update", "readwrite_pm_delete_record"
+        "read_itsm_list_tickets", "read_itsm_get_ticket", "read_itsm_list_employees", "read_itsm_list_teams",
+        "read_itsm_list_assets", "read_itsm_search_knowledge", "read_itsm_get_dashboard",
+        "write_itsm_create_ticket", "write_itsm_update_ticket", "write_itsm_assign_ticket", "write_itsm_add_comment",
+        "write_itsm_resolve_ticket", "write_itsm_close_ticket", "write_itsm_delete_ticket",
+        "read_crm_list_accounts", "read_crm_get_account", "read_crm_list_contacts", "read_crm_list_leads",
+        "read_crm_list_opportunities", "read_crm_get_pipeline_summary", "read_crm_list_activities", "read_crm_search_records",
+        "write_crm_create_account", "write_crm_update_account", "write_crm_create_contact", "write_crm_update_contact",
+        "write_crm_create_lead", "write_crm_qualify_lead", "write_crm_create_opportunity", "write_crm_update_opportunity",
+        "write_crm_log_activity", "write_crm_delete_record",
+        "read_pm_list_portfolios", "read_pm_list_projects", "read_pm_get_project", "read_pm_list_tasks",
+        "read_pm_list_milestones", "read_pm_list_risks", "read_pm_get_project_health", "read_pm_get_portfolio_summary",
+        "write_pm_create_project", "write_pm_update_project", "write_pm_create_task", "write_pm_update_task",
+        "write_pm_assign_task", "write_pm_complete_task", "write_pm_create_milestone", "write_pm_update_milestone",
+        "write_pm_create_risk", "write_pm_update_risk", "write_pm_add_status_update", "write_pm_delete_record"
     ];
 }

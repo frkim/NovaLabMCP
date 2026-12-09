@@ -15,7 +15,7 @@ public sealed class ItsmResources
         Priorities: P1 is critical, P2 is high, P3 is normal, and P4 is low.
         P1 incidents require an impact statement and an owning support team.
         Review assignment, affected assets, related comments, and SLA targets
-        before recommending a resolution. Use READONLY tools for investigation.
+        before recommending a resolution. Use READ tools for investigation.
         """;
 }
 
@@ -27,11 +27,11 @@ public sealed class ItsmPrompts
     public static string DailyIncidentReview(
         [Description("The date or date range to review.")] string dateRange) => $"""
         Review IT Service Desk incidents for {dateRange}.
-        First use READONLY tools to list tickets and retrieve relevant ticket,
+        First use READ tools to list tickets and retrieve relevant ticket,
         team, employee, asset, and knowledge details. Summarize priority,
         impact, SLA risk, ownership, and notable trends. Clearly separate
         observed facts from recommendations. Do not make changes; describe
-        any proposed action and request user approval before using a READWRITE tool.
+        any proposed action and request user approval before using a WRITE tool.
         """;
 
     [McpServerPrompt(Name = "analyze_major_incident")]
@@ -39,7 +39,7 @@ public sealed class ItsmPrompts
     public static string AnalyzeMajorIncident(
         [Description("The incident ticket ID.")] string ticketId) => $"""
         Analyze IT Service Desk incident {ticketId}.
-        Use READONLY tools to retrieve the ticket and investigate related
+        Use READ tools to retrieve the ticket and investigate related
         tickets, comments, assets, support teams, and relevant knowledge.
         Summarize impact, timeline, likely contributing factors, unresolved
         questions, and recommended next steps. Do not mutate records or claim
@@ -51,7 +51,7 @@ public sealed class ItsmPrompts
     public static string TeamWorkloadSummary(
         [Description("The support team name or ID.")] string team) => $"""
         Summarize the current IT Service Desk workload for {team}.
-        Use READONLY tools to find the team's tickets and relevant team
+        Use READ tools to find the team's tickets and relevant team
         information. Report ticket counts by status and priority, overdue or
         SLA-risk work, unassigned items, and the most urgent next actions.
         Base conclusions on retrieved data and do not make changes.
@@ -82,11 +82,11 @@ public sealed class CrmPrompts
     public static string WeeklyPipelineReview(
         [Description("The date or date range to review.")] string dateRange) => $"""
         Review the Contoso CRM pipeline for {dateRange}.
-        First use READONLY tools to inspect opportunities, stage summaries,
+        First use READ tools to inspect opportunities, stage summaries,
         accounts, and recent activities. Summarize open and weighted value by
         stage, expected closes, stalled deals, overdue next steps, and material
         forecast risks. Distinguish retrieved facts from estimates. Do not
-        change records; request approval before any READWRITE operation.
+        change records; request approval before any WRITE operation.
         """;
 
     [McpServerPrompt(Name = "opportunity_risk_review")]
@@ -94,7 +94,7 @@ public sealed class CrmPrompts
     public static string OpportunityRiskReview(
         [Description("The opportunity ID.")] string opportunityId) => $"""
         Assess CRM opportunity {opportunityId}.
-        Use READONLY tools to retrieve the opportunity, account, contacts, and
+        Use READ tools to retrieve the opportunity, account, contacts, and
         recent activities. Evaluate stage, amount, probability, expected close
         date, engagement, and missing next steps. Provide evidence-based risks
         and recommended actions without changing the opportunity.
@@ -105,7 +105,7 @@ public sealed class CrmPrompts
     public static string PrepareAccountBriefing(
         [Description("The account ID.")] string accountId) => $"""
         Prepare a concise briefing for CRM account {accountId}.
-        Use READONLY tools to retrieve the account, its contacts, opportunities,
+        Use READ tools to retrieve the account, its contacts, opportunities,
         and recent activities. Summarize account context, active pipeline,
         relationship coverage, recent engagement, risks, and suggested
         discussion points. Avoid inventing facts and do not modify records.
@@ -137,7 +137,7 @@ public sealed class ProjectPrompts
     public static string PortfolioHealthReview(
         [Description("The portfolio name or ID.")] string portfolio) => $"""
         Review project portfolio {portfolio}.
-        First use READONLY tools to inspect its projects, milestones, tasks,
+        First use READ tools to inspect its projects, milestones, tasks,
         risks, and status updates. Summarize health counts, overdue milestones,
         blocked tasks, high risks, budget concerns, and projects needing
         attention. Support recommendations with retrieved evidence and do not
@@ -149,7 +149,7 @@ public sealed class ProjectPrompts
     public static string ProjectRiskAssessment(
         [Description("The project ID.")] string projectId) => $"""
         Assess delivery risks for project {projectId}.
-        Use READONLY tools to retrieve project health, milestones, tasks,
+        Use READ tools to retrieve project health, milestones, tasks,
         dependencies, risks, and recent status updates. Evaluate schedule,
         scope, ownership, dependencies, and mitigation coverage. Separate
         existing risk records from newly inferred concerns. Do not create or
@@ -162,7 +162,7 @@ public sealed class ProjectPrompts
         [Description("The project ID.")] string projectId,
         [Description("The week-ending date.")] string weekEnding) => $"""
         Prepare the weekly status report for project {projectId}, ending {weekEnding}.
-        Use READONLY tools to inspect project health, milestones, tasks,
+        Use READ tools to inspect project health, milestones, tasks,
         dependencies, risks, and recent status updates. Report progress,
         completed and overdue work, upcoming milestones, blockers, risk
         changes, and decisions needed. Do not write a status update or modify

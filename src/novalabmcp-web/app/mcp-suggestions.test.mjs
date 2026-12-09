@@ -14,7 +14,7 @@ const listSchema = {
 
 test("offers curated, seed-aware queries before schema templates", () => {
   const suggestions = argumentSuggestions(
-    "readonly_itsm_list_tickets",
+    "read_itsm_list_tickets",
     listSchema,
   );
   assert.deepEqual(suggestions[0].arguments, {
