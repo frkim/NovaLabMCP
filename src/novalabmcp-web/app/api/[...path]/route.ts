@@ -13,6 +13,21 @@ async function forward(request: Request, context: RouteContext) {
 
   const { path } = await context.params;
   const isMcpRequest = path[0] === "mcp";
+  const isResourceMetadata = path[0] === ".well-known";
+  if (
+    isResourceMetadata &&
+    (path[1] !== "oauth-protected-resource" ||
+      ![2, 5].includes(path.length) ||
+      (path.length === 5 &&
+        (path[2] !== "mcp" ||
+          !["readonly", "readwrite"].includes(path[3]) ||
+          !["itsm", "crm", "projects"].includes(path[4]))))
+  ) {
+    return Response.json({ title: "Not found." }, { status: 404 });
+  }
+  if (isResourceMetadata && request.method !== "GET") {
+    return new Response(null, { status: 405, headers: { Allow: "GET" } });
+  }
   if (
     isMcpRequest &&
     (path.length !== 3 ||
@@ -29,15 +44,17 @@ async function forward(request: Request, context: RouteContext) {
   }
 
   const incoming = new URL(request.url);
-  const destinationPath = isMcpRequest
-    ? `mcp/${path.slice(1).map(encodeURIComponent).join("/")}`
-    : `api/${path.map(encodeURIComponent).join("/")}`;
+  const destinationPath =
+    isMcpRequest || isResourceMetadata
+      ? path.map(encodeURIComponent).join("/")
+      : `api/${path.map(encodeURIComponent).join("/")}`;
   const destination = new URL(
     `${target.replace(/\/+$/, "")}/${destinationPath}`,
   );
   destination.search = incoming.search;
 
   const headers = new Headers(request.headers);
+  const publicHost = request.headers.get("host") ?? incoming.host;
   for (const header of [
     "connection",
     "content-length",
@@ -45,6 +62,12 @@ async function forward(request: Request, context: RouteContext) {
     "transfer-encoding",
   ]) {
     headers.delete(header);
+  }
+  // Lets the API report the public frontend URLs (activity log, OAuth resource metadata).
+  headers.set("x-forwarded-host", publicHost);
+  headers.set("x-forwarded-prefix", "/api");
+  if (!headers.has("x-forwarded-proto")) {
+    headers.set("x-forwarded-proto", incoming.protocol.replace(":", ""));
   }
 
   const body =

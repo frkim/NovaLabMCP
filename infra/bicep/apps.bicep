@@ -25,8 +25,11 @@ param authAuthority string
 @description('Microsoft Entra API audience configured for the backend.')
 param authAudience string
 
-@description('Expose a separate, read-only sample dataset to anonymous REST requests.')
+@description('Expose a separate, read-only sample dataset to anonymous REST and READONLY MCP requests.')
 param allowAnonymousRead bool = true
+
+@description('Optional delegated API scope advertised in MCP OAuth protected resource metadata, for example api://<app-id>/access_as_user.')
+param authScope string = ''
 
 var containerEnvironmentName = '${environmentName}-aca'
 var apiIdentityName = '${environmentName}-api-pull'
@@ -109,6 +112,10 @@ resource api 'Microsoft.App/containerApps@2024-03-01' = {
             {
               name: 'NOVALABMCP_AUDIENCE'
               value: authAudience
+            }
+            {
+              name: 'NOVALABMCP_SCOPE'
+              value: authScope
             }
             {
               name: 'NOVALABMCP_FRONTEND_ORIGIN'

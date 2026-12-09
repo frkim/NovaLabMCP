@@ -2,6 +2,8 @@
 
 import {
   type AccountInfo,
+  AuthError,
+  InteractionRequiredAuthError,
   type IPublicClientApplication,
   PublicClientApplication,
 } from "@azure/msal-browser";
@@ -78,6 +80,48 @@ export function useAuth() {
   return useContext(AuthContext);
 }
 
+type AuthStage = "initialize" | "token" | "signIn" | "signOut";
+
+const authStageText: Record<AuthStage, string> = {
+  initialize: "completing Microsoft Entra sign-in when the page loaded",
+  token: "getting an access token for the NovaLabMCP API",
+  signIn: "redirecting to Microsoft Entra sign-in",
+  signOut: "signing out of Microsoft Entra ID",
+};
+
+export function describeAuthError(reason: unknown, stage: AuthStage) {
+  const during = authStageText[stage];
+  if (!(reason instanceof AuthError)) {
+    return `Microsoft Entra authentication failed while ${during}: ${
+      reason instanceof Error ? reason.message : "unknown error"
+    }`;
+  }
+
+  const code = [reason.errorCode, reason.subError].filter(Boolean).join(" / ");
+  const details = ` (MSAL error: ${code}${
+    reason.correlationId ? `, correlation ID ${reason.correlationId}` : ""
+  })`;
+  if (reason instanceof InteractionRequiredAuthError) {
+    return `Your Microsoft Entra session needs you to sign in again before ${during}. Select Sign in again.${details}`;
+  }
+  switch (reason.errorCode) {
+    case "timed_out":
+    case "monitor_window_timeout":
+    case "redirect_bridge_timeout":
+      return `Microsoft Entra did not respond in time while ${during}. This happens in the browser before any NovaLabMCP API call, so it is not caused by the API being idle. Check that login.microsoftonline.com is reachable and not blocked by a VPN, proxy, browser extension, or third-party cookie setting, then select Sign in again or reload the page.${details}`;
+    case "interaction_in_progress":
+      return `Another Microsoft Entra sign-in is already in progress in this browser. Close other NovaLabMCP tabs or sign-in windows, then reload the page.${details}`;
+    case "user_cancelled":
+      return `Microsoft Entra sign-in was cancelled. Select Sign in to try again.${details}`;
+    case "no_network_connectivity":
+    case "post_request_failed":
+    case "endpoints_resolution_error":
+      return `The browser could not reach Microsoft Entra ID while ${during}. Check your network connection, then retry.${details}`;
+    default:
+      return `Microsoft Entra authentication failed while ${during}: ${reason.errorMessage || reason.message}${details}`;
+  }
+}
+
 export function Providers({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
@@ -123,11 +167,8 @@ export function Providers({
       })
       .catch((reason: unknown) => {
         if (active) {
-          setAuthError(
-            reason instanceof Error
-              ? reason.message
-              : "Entra authentication could not be initialized.",
-          );
+          setInstance(application);
+          setAuthError(describeAuthError(reason, "initialize"));
           setAuthReady(true);
         }
       });
@@ -189,12 +230,21 @@ export function Providers({
 
   const signIn = useCallback(async () => {
     if (!instance) return;
-    await instance.loginRedirect({ scopes: [apiScope] });
+    try {
+      setAuthError("");
+      await instance.loginRedirect({ scopes: [apiScope] });
+    } catch (reason) {
+      setAuthError(describeAuthError(reason, "signIn"));
+    }
   }, [instance]);
 
   const signOut = useCallback(async () => {
     if (!instance || !account) return;
-    await instance.logoutRedirect({ account });
+    try {
+      await instance.logoutRedirect({ account });
+    } catch (reason) {
+      setAuthError(describeAuthError(reason, "signOut"));
+    }
   }, [account, instance]);
 
   const getAccessToken = useCallback(
@@ -225,12 +275,9 @@ export function Providers({
         setAuthError("");
         return result.accessToken;
       } catch (reason) {
-        setAuthError(
-          reason instanceof Error
-            ? reason.message
-            : "A valid API access token is required. Sign in again.",
-        );
-        throw reason;
+        const message = describeAuthError(reason, "token");
+        setAuthError(message);
+        throw new Error(message);
       }
     },
     [account, instance],

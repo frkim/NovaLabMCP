@@ -72,6 +72,28 @@ mcp_call readonly/crm \
 mcp_call readonly/projects \
   '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"readonly_pm_list_projects","arguments":{"page":1,"pageSize":1}}}'
 
+mcp_result() {
+  request \
+    -H "X-Demo-Role: ${role}" \
+    -H 'Content-Type: application/json' \
+    -H 'Accept: application/json, text/event-stream' \
+    -d "$2" \
+    "${api_base}/mcp/$1" |
+    sed -n 's/^data: //p' |
+    head -n 1
+}
+
+mcp_result readonly/itsm '{"jsonrpc":"2.0","id":10,"method":"tools/list","params":{}}' |
+  jq -e '.result.tools[] | select(.name == "readonly_itsm_list_tickets")
+    | .title == "List IT tickets" and .annotations.readOnlyHint == true
+      and .annotations.openWorldHint == false and (.inputSchema.properties.sort.description | length > 0)' >/dev/null
+mcp_result readonly/itsm \
+  '{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"readonly_itsm_list_tickets","arguments":{"pageSize":3,"sort":"id","order":"desc"}}}' |
+  jq -e '(.result | has("isError") | not) and (.result.content[0].text | fromjson | [.items[].id] | . == (sort | reverse))' >/dev/null
+mcp_result readonly/itsm \
+  '{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"readonly_itsm_list_tickets","arguments":{"order":"sideways"}}}' |
+  jq -e '.result.isError == true and (.result.content[0].text | contains("asc"))' >/dev/null
+
 denied_write="$(request \
   -H 'X-Demo-Role: DemoViewer' \
   -H 'Content-Type: application/json' \
@@ -100,6 +122,7 @@ mcp_call readwrite/projects \
 
 request -H "X-Demo-Role: ${role}" \
   "${api_base}/api/v1/mcp-activity?page=1&pageSize=50" |
-  jq -e '.totalCount >= 7 and any(.items[]; .outcome == "Forbidden")' >/dev/null
+  jq -e '.totalCount >= 7 and .masked == false and any(.items[]; .outcome == "Forbidden")
+    and all(.items[]; (.url | startswith("http")) and (.url | contains("/mcp/")))' >/dev/null
 
 printf 'REST and MCP smoke checks passed for ITSM, CRM, and Projects.\n'

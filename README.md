@@ -58,7 +58,11 @@ npm audit
 - OpenAPI: `/openapi/v1.json`
 - Health: `/health/live` and `/health/ready`
 - MCP tools: `/mcp/{readonly|readwrite}/{itsm|crm|projects}`
-- MCP activity: `/api/v1/mcp-activity` and `/api/v1/mcp-activity/stream`
+- MCP operations (tool schemas and annotations): `/api/v1/mcp/operations/{scenario}`
+- MCP activity: `/api/v1/mcp-activity` (`DELETE` clears it for `DemoAdmin`) and
+  `/api/v1/mcp-activity/stream`
+- MCP OAuth protected resource metadata:
+  `/.well-known/oauth-protected-resource/mcp/{capability}/{scenario}`
 
 Each MCP path has an independent tool catalog. For example, a local MCP client
 can connect to the IT Service Desk read-only endpoint:
@@ -90,8 +94,11 @@ curl -sS http://localhost:5290/mcp/readonly/itsm \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"readonly_itsm_list_tickets","arguments":{"page":1,"pageSize":10}}}'
 ```
 
-Activity is redacted, bounded, and ephemeral. REST/UI mutations are not reported
-as MCP commands.
+Activity is redacted, bounded, and ephemeral. Editors and admins see full
+events; viewers and anonymous visitors (when anonymous reads are enabled) see
+masked callers. When anonymous reads are enabled, unauthenticated clients can
+also use the READONLY MCP endpoints against the isolated sample data. REST/UI
+mutations are not reported as MCP commands.
 
 ## Repository map
 

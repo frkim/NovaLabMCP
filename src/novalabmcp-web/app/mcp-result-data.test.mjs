@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { resultRows } from "./mcp-result-data.ts";
+import { prettyResult, resultRows } from "./mcp-result-data.ts";
 
 test("extracts paged records and standalone objects from MCP text blocks", () => {
   const first = { id: "1", nested: { active: true } };
@@ -48,5 +48,24 @@ test("leaves errors and unsupported or malformed content to the raw response", (
       ],
     }),
     [],
+  );
+});
+
+test("expands JSON text blocks for pretty display and keeps other blocks", () => {
+  assert.deepEqual(
+    prettyResult({
+      isError: false,
+      content: [
+        { type: "text", text: '{"items":[{"id":1}]}' },
+        { type: "text", text: "plain message" },
+      ],
+    }),
+    {
+      isError: false,
+      content: [
+        { type: "text", text: { items: [{ id: 1 }] } },
+        { type: "text", text: "plain message" },
+      ],
+    },
   );
 });

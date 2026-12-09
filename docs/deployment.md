@@ -92,8 +92,11 @@ digest references. The deployment builds the images once rather than
 repeating the separate CI image build. After deployment it checks API and
 frontend health, verifies the configured anonymous REST behavior, and uses the
 deployment identity's token to check direct API access, seeded records through
-the frontend proxy, and the read-only MCP tool catalog. It also verifies that
-the viewer identity cannot access the editor-only SSE stream. The run summary
+the frontend proxy, and the read-only MCP tool catalog. It verifies anonymous
+READONLY MCP through the frontend proxy (`200` when anonymous reads are on,
+otherwise `401`) and that anonymous READWRITE MCP returns `401`. It also
+verifies that the viewer identity receives masked MCP activity
+(`masked: true`) and cannot clear it (`403`). The run summary
 lists the frontend, API, and default read-only MCP URLs.
 
 For browser access, assign each intended user the API's `DemoViewer` role
@@ -105,9 +108,26 @@ The API defaults to anonymous sample-data reads when
 `NOVALABMCP_ALLOW_ANONYMOUS_READ` is unset; explicitly set it to `false` to
 disable them. GitHub deployments and Bicep also default to `true`; set the
 GitHub `production` environment variable to `false` to disable them on deployment.
-Anonymous visitors can list and open only the original sample records. Their
-view never includes changes made by signed-in users. Writes, resets, MCP, and
-activity still require sign-in and their usual permissions.
+Anonymous visitors can list and open only the original sample records, and can
+use the READONLY MCP endpoints against that same isolated sample data. Their
+view never includes changes made by signed-in users. Writes, resets, and
+READWRITE MCP still require sign-in and their usual permissions.
+
+### MCP Command Center access
+
+| Caller | `GET /api/v1/mcp-activity`, `/{id}`, `/stream` | `DELETE /api/v1/mcp-activity` |
+| --- | --- | --- |
+| `DemoEditor`, `DemoAdmin` | Full events (`masked: false`) | `DemoAdmin` only (`204`) |
+| `DemoViewer` | Masked events (`masked: true`) | `403` |
+| Anonymous, setting on | Masked events (`masked: true`) | `401` |
+| Anonymous, setting off | `401` | `401` |
+
+Masking replaces `caller` with `Hidden` unless it is `Anonymous visitor`.
+Signed-in callers without any demo role receive `403`.
+
+The optional `NOVALABMCP_SCOPE` setting (Bicep `authScope`, set from
+`ENTRA_API_SCOPE` by the workflow) is advertised as `scopes_supported` in the
+MCP OAuth protected resource metadata; see [MCP tools](mcp-tools.md).
 
 `GET /api/v1/settings` publicly returns `anonymousConnectionEnabled` and
 `defaultTheme` (`system`, `light`, or `dark`). A caller with the existing
