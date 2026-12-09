@@ -80,11 +80,14 @@ availability: deployments and restarts reset in-memory records and activity.
 
 The `Validate and deploy` workflow runs on pull requests and pushes to `main`.
 It restores/builds/tests .NET, lints/type-checks/audits/builds the frontend,
-smoke-tests REST and MCP for each scenario, validates Bicep, and builds both
-images without Azure credentials.
+smoke-tests REST and MCP for each scenario, and validates Bicep. Pull requests
+and non-deploying runs also build both images without Azure credentials.
 
-To deploy, manually dispatch the workflow from `main`, set `deploy=true`,
-and approve the `production` environment if required. The deploy job checks
+Every push to `main` deploys automatically once validation passes; approve the
+`production` environment if reviewers are configured. Release runs on `main`
+are queued rather than cancelled, so an in-progress deployment always
+finishes. To redeploy without a new commit, manually dispatch the workflow
+from `main` with `deploy=true`. The deploy job checks
 the settings, signs in with `AZURE_CREDENTIALS`, and verifies that the Azure
 targets and smoke-test token are available before building. It publishes
 commit-tagged images, resolves their ACR digests, and deploys the exact
