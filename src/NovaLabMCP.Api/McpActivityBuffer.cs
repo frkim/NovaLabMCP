@@ -3,6 +3,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading.Channels;
+using ModelContextProtocol;
 
 namespace NovaLabMCP.Api;
 
@@ -14,6 +15,7 @@ public sealed record McpActivityEvent(
     string Capability,
     string Scenario,
     string Tool,
+    string Url,
     string Caller,
     string InputSummary,
     string Outcome,
@@ -82,6 +84,12 @@ public sealed class McpActivityBuffer
             };
             errorCode = exception.GetType().Name;
             resultSummary = "Operation failed";
+            // The MCP SDK only surfaces McpException messages in isError tool results; these messages are user-safe.
+            if (exception is ArgumentException or FormatException or KeyNotFoundException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                throw new McpException(exception.Message, exception);
+            }
+
             throw;
         }
         finally
@@ -96,6 +104,7 @@ public sealed class McpActivityBuffer
                 capability,
                 scenario.ToUpperInvariant(),
                 tool,
+                PublicUrls.Limit(McpRequestContext.Url ?? string.Empty),
                 Limit(caller.Identity?.Name ?? "demo-client", 80),
                 Limit(SensitiveFields.Replace(inputSummary, "$1\"[REDACTED]\""), 240),
                 outcome,
@@ -154,6 +163,9 @@ public sealed class McpActivityBuffer
         }
     }
 
+    public static McpActivityEvent Mask(McpActivityEvent entry) =>
+        entry.Caller == McpToolCalls.AnonymousCaller ? entry : entry with { Caller = "Hidden" };
+
     public static string Summary(object value) => Limit(JsonSerializer.Serialize(value), 300);
 
     private static string Limit(string value, int maxLength) =>
@@ -162,6 +174,13 @@ public sealed class McpActivityBuffer
 
 public static class McpToolCalls
 {
+    public const string AnonymousCaller = "Anonymous visitor";
+    public const string AnonymousReaderRole = "AnonymousReader";
+
+    public static ClaimsPrincipal CreateAnonymousReader() => new(new ClaimsIdentity(
+        [new Claim(ClaimTypes.NameIdentifier, "anonymous"), new Claim(ClaimTypes.Name, AnonymousCaller), new Claim(ClaimTypes.Role, AnonymousReaderRole)],
+        "Anonymous"));
+
     public static void RequireViewer(ClaimsPrincipal caller) => RequireRole(caller, "DemoViewer");
 
     public static string List(
@@ -173,11 +192,29 @@ public static class McpToolCalls
         string tool,
         int page = 1,
         int pageSize = 10,
-        string? query = null) =>
-        activity.Track(caller, "READONLY", scenario, tool, McpActivityBuffer.Summary(new { page, pageSize, hasQuery = !string.IsNullOrWhiteSpace(query) }), () =>
+        string? query = null,
+        string? sort = null,
+        string? order = null,
+        string? filterBy = null,
+        string? filter = null) =>
+        activity.Track(caller, "READONLY", scenario, tool, McpActivityBuffer.Summary(new
+        {
+            page,
+            pageSize,
+            hasQuery = !string.IsNullOrWhiteSpace(query),
+            sort,
+            order,
+            filterBy,
+            hasFilter = !string.IsNullOrWhiteSpace(filter)
+        }), () =>
         {
             RequireRole(caller, "DemoViewer");
-            return store.List(scenario, entity, page, pageSize, query, null, null, null, null).ToJsonString();
+            if (order is not null && order is not ("asc" or "desc"))
+            {
+                throw new ArgumentException("order must be \"asc\" or \"desc\".");
+            }
+
+            return store.List(scenario, entity, page, pageSize, query, sort, order, filterBy, filter).ToJsonString();
         });
 
     public static string Get(ScenarioStore store, McpActivityBuffer activity, ClaimsPrincipal caller, string scenario, string entity, string id, string tool) =>
@@ -260,7 +297,7 @@ public static class McpToolCalls
     private static void RequireRole(ClaimsPrincipal caller, string role)
     {
         if (!caller.IsInRole(role) && !caller.IsInRole("DemoAdmin") &&
-            !(role == "DemoViewer" && caller.IsInRole("DemoEditor")))
+            !(role == "DemoViewer" && (caller.IsInRole("DemoEditor") || caller.IsInRole(AnonymousReaderRole))))
         {
             throw new UnauthorizedAccessException("The caller is not authorized for this MCP capability.");
         }

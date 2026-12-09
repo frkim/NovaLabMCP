@@ -25,8 +25,10 @@ copies for reads. Shared CRUD and pagination code is currently implemented in
 |---|---|
 | Scenarios and entity CRUD | `/api/v1/{scenario}/{entity}` |
 | MCP tool catalog | `/api/v1/mcp/catalog/{capability}/{scenario}` |
-| MCP activity list/detail | `/api/v1/mcp-activity` |
+| MCP operations (schemas, annotations) | `/api/v1/mcp/operations/{scenario}` |
+| MCP activity list/detail/clear | `/api/v1/mcp-activity` |
 | MCP event stream | `/api/v1/mcp-activity/stream` |
+| MCP protected resource metadata | `/.well-known/oauth-protected-resource/mcp/{capability}/{scenario}` |
 | Liveness/readiness | `/health/live`, `/health/ready` |
 | OpenAPI | `/openapi/v1.json` |
 

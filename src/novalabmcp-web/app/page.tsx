@@ -1,5 +1,6 @@
 "use client";
 
+import FilterListIcon from "@mui/icons-material/FilterList";
 import {
   Alert,
   AppBar,
@@ -30,6 +31,7 @@ import {
   TableContainer,
   TableHead,
   TableRow,
+  TableSortLabel,
   Tabs,
   TextField,
   Toolbar,
@@ -43,15 +45,14 @@ import {
   type GridPaginationModel,
   type GridSortModel,
 } from "@mui/x-data-grid";
-import {
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { HighlightedJson } from "./JsonView";
 import McpResultDisplay from "./McpResultDisplay";
+import {
+  argumentSuggestions,
+  schemaProperties,
+  schemaTemplate,
+} from "./mcp-suggestions";
 import { useAuth, useSettings, useThemePreference } from "./providers";
 import { SettingsMenu } from "./settings-menu";
 
@@ -72,6 +73,7 @@ type ActivityEvent = {
   capability: string;
   scenario: string;
   tool: string;
+  url: string;
   caller: string;
   inputSummary: string;
   outcome: string;
@@ -79,8 +81,34 @@ type ActivityEvent = {
   resultSummary: string;
   errorCode?: string;
 };
+type ActivitySortKey =
+  | "startedAt"
+  | "capability"
+  | "scenario"
+  | "tool"
+  | "url"
+  | "caller"
+  | "durationMs"
+  | "outcome";
 type McpCapability = "readonly" | "readwrite";
-type McpTool = { name: string; description?: string };
+type McpAnnotations = {
+  readOnlyHint?: boolean;
+  destructiveHint?: boolean;
+  idempotentHint?: boolean;
+  openWorldHint?: boolean;
+};
+type McpTool = {
+  name: string;
+  title?: string;
+  description?: string;
+  inputSchema?: unknown;
+  annotations?: McpAnnotations;
+};
+type McpOperation = McpTool & {
+  capability: "READONLY" | "READWRITE";
+  endpoint: string;
+  method: string;
+};
 type McpPreset = {
   id: string;
   label: string;
@@ -143,9 +171,11 @@ function mcpPath(scenario: ScenarioId, capability: McpCapability) {
 function McpConnection({
   endpoint,
   requiresToken,
+  anonymousRead,
 }: {
   endpoint: string;
   requiresToken: boolean;
+  anonymousRead: boolean;
 }) {
   const [origin, setOrigin] = useState("");
   const [copyStatus, setCopyStatus] = useState("");
@@ -186,9 +216,11 @@ function McpConnection({
           </Stack>
           <Typography variant="caption" color="text.secondary">
             Streamable HTTP
-            {requiresToken
-              ? " · Requires a Microsoft Entra API access token."
-              : ""}
+            {anonymousRead
+              ? " · No token needed for the anonymous sample dataset; send a Microsoft Entra API access token to use live data."
+              : requiresToken
+                ? " · Requires a Microsoft Entra API access token."
+                : ""}
           </Typography>
           {copyStatus && (
             <Typography role="status" variant="caption">
@@ -317,50 +349,47 @@ function detailValue(value: unknown): string {
     : (JSON.stringify(value, null, 2) ?? "undefined");
 }
 
-function HighlightedJson({ value }: { value: RecordData }) {
-  const json = JSON.stringify(value, null, 2);
-  const tokens = json.matchAll(
-    /"(?:\\.|[^"\\])*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|\b(?:true|false|null)\b/g,
-  );
-  const highlighted: ReactNode[] = [];
-  let end = 0;
-  for (const token of tokens) {
-    const part = token[0];
-    highlighted.push(json.slice(end, token.index));
-    end = token.index + part.length;
-    const isKey = part.startsWith('"') && json.slice(end).startsWith(":");
-    const color = isKey
-      ? "primary.main"
-      : part.startsWith('"')
-        ? "success.main"
-        : "secondary.main";
-    highlighted.push(
-      <Box
-        component="span"
-        key={token.index}
-        sx={{ color, fontWeight: isKey ? 700 : 600 }}
-      >
-        {part}
-      </Box>,
-    );
-  }
-  highlighted.push(json.slice(end));
+function publicUrl(path: string) {
+  return typeof window === "undefined"
+    ? path
+    : new URL(path, window.location.origin).href;
+}
 
+function operationUrl(endpoint: string) {
+  return publicUrl(`${API || "/api"}${endpoint}`);
+}
+
+function compareActivity(
+  left: ActivityEvent,
+  right: ActivityEvent,
+  key: ActivitySortKey,
+) {
+  if (key === "durationMs") return left.durationMs - right.durationMs;
+  if (key === "startedAt") {
+    return Date.parse(left.startedAt) - Date.parse(right.startedAt);
+  }
+  return String(left[key] ?? "").localeCompare(String(right[key] ?? ""));
+}
+
+function AnnotationChips({ annotations }: { annotations?: McpAnnotations }) {
+  if (!annotations) return null;
   return (
-    <Box
-      component="pre"
-      sx={{
-        whiteSpace: "pre-wrap",
-        overflowWrap: "anywhere",
-        p: 2,
-        m: 0,
-        bgcolor: "action.hover",
-        borderRadius: 2,
-        fontFamily: "monospace",
-      }}
-    >
-      {highlighted}
-    </Box>
+    <Stack direction="row" spacing={0.5} sx={{ flexWrap: "wrap" }}>
+      {annotations.readOnlyHint && (
+        <Chip size="small" variant="outlined" label="Read-only" />
+      )}
+      {annotations.destructiveHint && (
+        <Chip
+          size="small"
+          color="error"
+          variant="outlined"
+          label="Destructive"
+        />
+      )}
+      {annotations.idempotentHint && (
+        <Chip size="small" variant="outlined" label="Idempotent" />
+      )}
+    </Stack>
   );
 }
 
@@ -384,11 +413,21 @@ async function mcpJsonRpc(
     },
     body: JSON.stringify(payload),
   });
+  if (response.status === 401) {
+    throw new Error(
+      "This MCP endpoint requires sign-in. Sign in with your organization account and retry.",
+    );
+  }
+  if (response.status === 403) {
+    throw new Error(
+      "The MCP server refused this request (HTTP 403). Your role does not allow it, or the request origin is not trusted.",
+    );
+  }
   if (!response.ok) throw new Error(await responseMessage(response));
 
   const text = await response.text();
   let message: {
-    result?: { tools?: McpTool[] };
+    result?: { tools?: McpTool[]; isError?: boolean };
     error?: { message?: string };
   };
   try {
@@ -467,14 +506,38 @@ export default function Home() {
   const [detailTab, setDetailTab] = useState<"data" | "json">("data");
   const [activityRows, setActivityRows] = useState<ActivityEvent[]>([]);
   const [activityDenied, setActivityDenied] = useState(false);
+  const [activityMasked, setActivityMasked] = useState(false);
   const [activityCapability, setActivityCapability] = useState("");
   const [activityOutcome, setActivityOutcome] = useState("");
   const [activityQuery, setActivityQuery] = useState("");
+  const [activitySort, setActivitySort] = useState<{
+    key: ActivitySortKey;
+    direction: "asc" | "desc";
+  }>({ key: "startedAt", direction: "desc" });
+  // Events completed at or before this server timestamp are hidden by "Clear view".
+  const [activityClearedAfter, setActivityClearedAfter] = useState<
+    string | null
+  >(null);
+  const [clearLogOpen, setClearLogOpen] = useState(false);
+  const [operations, setOperations] = useState<McpOperation[]>([]);
+  const [operationsLoading, setOperationsLoading] = useState(false);
+  const [operationsError, setOperationsError] = useState("");
+  const [operationsQuery, setOperationsQuery] = useState("");
+  const [operationsCapability, setOperationsCapability] = useState("");
+  const [selectedOperation, setSelectedOperation] =
+    useState<McpOperation | null>(null);
+  const [operationArguments, setOperationArguments] = useState("{}");
+  const [operationResult, setOperationResult] = useState<unknown>(null);
+  const [operationError, setOperationError] = useState("");
+  const [operationLoading, setOperationLoading] = useState(false);
   const [mcpCapability, setMcpCapability] = useState<McpCapability>("readonly");
   const [mcpTools, setMcpTools] = useState<McpTool[]>([]);
-  const [mcpTool, setMcpTool] = useState("");
-  const [mcpPreset, setMcpPreset] = useState("");
-  const [mcpArguments, setMcpArguments] = useState("{}");
+  const [mcpTool, setMcpTool] = useState(MCP_PRESETS.itsm.readonly[0].tool);
+  const [mcpPreset, setMcpPreset] = useState(MCP_PRESETS.itsm.readonly[0].id);
+  const [mcpArguments, setMcpArguments] = useState(
+    JSON.stringify(MCP_PRESETS.itsm.readonly[0].arguments, null, 2),
+  );
+  const [mcpSuggestion, setMcpSuggestion] = useState("");
   const [mcpResult, setMcpResult] = useState("");
   const [mcpLoading, setMcpLoading] = useState(false);
   const [mcpError, setMcpError] = useState("");
@@ -486,20 +549,27 @@ export default function Home() {
   const abortRecords = useRef<AbortController | null>(null);
   const isActivity = entity === "mcp-activity";
   const isMcpEditor = entity === "mcp-editor";
+  const isOperations = entity === "mcp-operations";
+  const isMcpView = isActivity || isMcpEditor || isOperations;
   const isAnonymous =
     entraEnabled && settings?.anonymousConnectionEnabled === true && !account;
   const awaitingSignIn =
-    entraEnabled &&
-    (!authReady || (!account && (!isAnonymous || isActivity || isMcpEditor)));
+    entraEnabled && (!authReady || (!account && !isAnonymous));
+  const anonymousReadWrite = isAnonymous && mcpCapability === "readwrite";
   const mcpEndpoint = mcpPath(scenario, mcpCapability);
   const connectionEndpoint = isMcpEditor
     ? mcpEndpoint
     : mcpPath(scenario, "readonly");
   const mcpPresets = MCP_PRESETS[scenario][mcpCapability];
   const displayedMcpPreset =
-    mcpPresets.find((preset) => preset.id === mcpPreset)?.id ??
-    mcpPresets[0]?.id ??
-    "";
+    mcpPresets.find((preset) => preset.id === mcpPreset)?.id ?? "";
+  const selectedMcpTool = mcpTools.find((tool) => tool.name === mcpTool);
+  const selectedMcpProperties = schemaProperties(selectedMcpTool?.inputSchema);
+  const mcpSuggestions = useMemo(
+    () =>
+      mcpTool ? argumentSuggestions(mcpTool, selectedMcpTool?.inputSchema) : [],
+    [mcpTool, selectedMcpTool],
+  );
   const canAdmin = entraEnabled
     ? entraRoles.includes("DemoAdmin")
     : role === "DemoAdmin";
@@ -532,7 +602,7 @@ export default function Home() {
 
   const loadRecords = useCallback(
     async (forceRefresh = false) => {
-      if (isActivity || isMcpEditor || awaitingSignIn) return;
+      if (isMcpView || awaitingSignIn) return;
       abortRecords.current?.abort();
       const controller = new AbortController();
       abortRecords.current = controller;
@@ -596,8 +666,7 @@ export default function Home() {
       entraEnabled,
       entity,
       getRequestHeaders,
-      isActivity,
-      isMcpEditor,
+      isMcpView,
       pageModel,
       scenario,
       sortModel,
@@ -607,25 +676,63 @@ export default function Home() {
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: Successful mutations reload the current view.
   useEffect(() => {
-    if (isActivity || isMcpEditor || awaitingSignIn) {
+    if (isMcpView || awaitingSignIn) {
       setLoading(false);
       return;
     }
     void loadRecords();
     return () => abortRecords.current?.abort();
-  }, [awaitingSignIn, isActivity, isMcpEditor, loadRecords, recordRefresh]);
+  }, [awaitingSignIn, isMcpView, loadRecords, recordRefresh]);
 
-  useEffect(() => {
-    const preset = MCP_PRESETS[scenario][mcpCapability][0];
+  function resetEditor(
+    nextScenario: ScenarioId,
+    nextCapability: McpCapability,
+  ) {
+    const preset = MCP_PRESETS[nextScenario][nextCapability][0];
+    setMcpCapability(nextCapability);
     setMcpPreset(preset.id);
     setMcpTool(preset.tool);
     setMcpArguments(JSON.stringify(preset.arguments, null, 2));
+    setMcpSuggestion("");
     setMcpResult("");
     setMcpError("");
-  }, [mcpCapability, scenario]);
+  }
+
+  function selectMcpTool(name: string) {
+    const tool = mcpTools.find((item) => item.name === name);
+    const first = argumentSuggestions(name, tool?.inputSchema)[0];
+    setMcpTool(name);
+    setMcpSuggestion("");
+    if (first) setMcpArguments(JSON.stringify(first.arguments, null, 2));
+  }
+
+  function addAllArguments() {
+    let current: Record<string, unknown> = {};
+    try {
+      const parsed = JSON.parse(mcpArguments) as unknown;
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        current = parsed as Record<string, unknown>;
+      }
+    } catch {
+      setMcpError("Fix the JSON arguments before adding optional arguments.");
+      return;
+    }
+    setMcpError("");
+    setMcpSuggestion("");
+    setMcpArguments(
+      JSON.stringify(
+        { ...schemaTemplate(selectedMcpTool?.inputSchema, false), ...current },
+        null,
+        2,
+      ),
+    );
+  }
 
   useEffect(() => {
-    if (!isMcpEditor || (entraEnabled && (!authReady || !account))) return;
+    if (!isMcpEditor || awaitingSignIn || anonymousReadWrite) {
+      setMcpTools([]);
+      return;
+    }
     let active = true;
     async function loadTools() {
       setMcpLoading(true);
@@ -663,18 +770,60 @@ export default function Home() {
       active = false;
     };
   }, [
-    account,
-    authReady,
-    entraEnabled,
+    anonymousReadWrite,
+    awaitingSignIn,
     getRequestHeaders,
     isMcpEditor,
     mcpEndpoint,
   ]);
 
+  useEffect(() => {
+    if (!isOperations || awaitingSignIn) return;
+    const controller = new AbortController();
+    async function loadOperations() {
+      setOperationsLoading(true);
+      setOperationsError("");
+      try {
+        const response = await fetch(
+          `${API}/api/v1/mcp/operations/${scenario}`,
+          { headers: await getRequestHeaders(), signal: controller.signal },
+        );
+        if (response.status === 401) {
+          throw new Error(
+            "Sign in to list MCP operations. Anonymous access is disabled in workspace settings.",
+          );
+        }
+        if (response.status === 403) {
+          throw new Error(
+            "Your account needs the NovaLabMCP DemoViewer role to list MCP operations.",
+          );
+        }
+        if (!response.ok) throw new Error(await responseMessage(response));
+        const data = (await response.json()) as {
+          operations: McpOperation[];
+        };
+        if (!controller.signal.aborted) setOperations(data.operations);
+      } catch (reason) {
+        if (controller.signal.aborted) return;
+        setOperations([]);
+        setOperationsError(
+          reason instanceof Error
+            ? reason.message
+            : "MCP operations could not be loaded.",
+        );
+      } finally {
+        if (!controller.signal.aborted) setOperationsLoading(false);
+      }
+    }
+    void loadOperations();
+    return () => controller.abort();
+  }, [awaitingSignIn, getRequestHeaders, isOperations, scenario]);
+
   function navigate(nextScenario: ScenarioId, nextEntity: string) {
     setMobileNavOpen(false);
     if (scenario === nextScenario && entity === nextEntity) return;
     abortRecords.current?.abort();
+    if (scenario !== nextScenario) resetEditor(nextScenario, mcpCapability);
     setView({ scenario: nextScenario, entity: nextEntity });
     setRows([]);
     setTotalCount(null);
@@ -688,14 +837,88 @@ export default function Home() {
   function changeScenario(nextScenario: ScenarioId) {
     navigate(
       nextScenario,
-      scenario === nextScenario || isMcpEditor
+      scenario === nextScenario || isMcpView
         ? entity
         : SCENARIOS[nextScenario].entities[0],
     );
   }
 
+  function canCallOperation(operation: McpOperation) {
+    return operation.capability === "READONLY" ? !awaitingSignIn : canWrite;
+  }
+
+  function openOperation(operation: McpOperation) {
+    setSelectedOperation(operation);
+    setOperationResult(null);
+    setOperationError("");
+    const first = argumentSuggestions(operation.name, operation.inputSchema)[0];
+    setOperationArguments(JSON.stringify(first?.arguments ?? {}, null, 2));
+  }
+
+  function openOperationInEditor(operation: McpOperation, args: string) {
+    const capability = operation.capability.toLowerCase() as McpCapability;
+    setSelectedOperation(null);
+    setMcpCapability(capability);
+    setMcpPreset("");
+    setMcpTool(operation.name);
+    setMcpArguments(args);
+    setMcpSuggestion("");
+    setMcpResult("");
+    setMcpError("");
+    navigate(scenario, "mcp-editor");
+  }
+
+  async function callMcpTool(
+    capability: McpCapability,
+    tool: string,
+    argumentsJson: string,
+  ) {
+    let args: unknown;
+    try {
+      args = JSON.parse(argumentsJson);
+    } catch {
+      throw new Error("Tool arguments are not valid JSON.");
+    }
+    if (!args || typeof args !== "object" || Array.isArray(args)) {
+      throw new Error("Tool arguments must be a JSON object.");
+    }
+    const message = await mcpJsonRpc(
+      mcpPath(scenario, capability),
+      {
+        jsonrpc: "2.0",
+        id: Date.now(),
+        method: "tools/call",
+        params: { name: tool, arguments: args },
+      },
+      await getRequestHeaders(),
+    );
+    return message.result ?? message;
+  }
+
+  async function runOperation() {
+    if (!selectedOperation) return;
+    setOperationLoading(true);
+    setOperationError("");
+    setOperationResult(null);
+    try {
+      setOperationResult(
+        await callMcpTool(
+          selectedOperation.capability.toLowerCase() as McpCapability,
+          selectedOperation.name,
+          operationArguments,
+        ),
+      );
+    } catch (reason) {
+      setOperationError(
+        reason instanceof Error ? reason.message : "The MCP call failed.",
+      );
+    } finally {
+      setOperationLoading(false);
+    }
+  }
+
   useEffect(() => {
-    if (!isActivity || (entraEnabled && (!authReady || !account))) {
+    if (!isActivity || awaitingSignIn) {
       abortStream.current?.abort();
       return;
     }
@@ -715,13 +938,19 @@ export default function Home() {
               signal: controller.signal,
             },
           );
-          if (history.status === 403) {
+          if (history.status === 403 || history.status === 401) {
             if (active) setActivityDenied(true);
             return;
           }
           if (!history.ok) throw new Error(await responseMessage(history));
-          const retained = (await history.json()) as { items: ActivityEvent[] };
-          if (active) setActivityRows(retained.items);
+          const retained = (await history.json()) as {
+            items: ActivityEvent[];
+            masked?: boolean;
+          };
+          if (active) {
+            setActivityRows(retained.items);
+            setActivityMasked(retained.masked === true);
+          }
           const response = await fetch(`${API}/api/v1/mcp-activity/stream`, {
             headers: await getRequestHeaders(),
             signal: controller.signal,
@@ -773,7 +1002,7 @@ export default function Home() {
       controller.abort();
       setStreamStatus("Disconnected");
     };
-  }, [account, authReady, entraEnabled, getRequestHeaders, isActivity, paused]);
+  }, [awaitingSignIn, getRequestHeaders, isActivity, paused]);
 
   const columns = useMemo<GridColDef<RecordData>[]>(() => {
     const fields =
@@ -802,9 +1031,18 @@ export default function Home() {
     ];
   }, [rows]);
 
-  const filteredActivity = useMemo(
-    () =>
-      activityRows.filter((item) => {
+  const filteredActivity = useMemo(() => {
+    const clearedAfter = activityClearedAfter
+      ? Date.parse(activityClearedAfter)
+      : null;
+    const direction = activitySort.direction === "asc" ? 1 : -1;
+    return activityRows
+      .filter((item) => {
+        if (
+          clearedAfter !== null &&
+          Date.parse(item.completedAt) <= clearedAfter
+        )
+          return false;
         if (activityCapability && item.capability !== activityCapability)
           return false;
         if (activityOutcome && item.outcome !== activityOutcome) return false;
@@ -815,14 +1053,77 @@ export default function Home() {
             .toLowerCase()
             .includes(activityQuery.toLowerCase())
         );
-      }),
-    [
-      activityCapability,
-      activityOutcome,
-      activityQuery,
-      activityRows,
-      hideSuccesses,
-    ],
+      })
+      .sort(
+        (left, right) =>
+          direction * compareActivity(left, right, activitySort.key),
+      );
+  }, [
+    activityCapability,
+    activityClearedAfter,
+    activityOutcome,
+    activityQuery,
+    activityRows,
+    activitySort,
+    hideSuccesses,
+  ]);
+
+  function sortActivity(key: ActivitySortKey) {
+    setActivitySort((current) => ({
+      key,
+      direction:
+        current.key === key && current.direction === "asc" ? "desc" : "asc",
+    }));
+  }
+
+  function clearActivityView() {
+    const newest = activityRows.reduce<string | null>(
+      (latest, item) =>
+        latest === null || Date.parse(item.completedAt) > Date.parse(latest)
+          ? item.completedAt
+          : latest,
+      activityClearedAfter,
+    );
+    setActivityClearedAfter(newest);
+    setActivityRows([]);
+    setSuccess("Command Center view cleared. New events will still appear.");
+  }
+
+  async function clearActivityLog() {
+    setClearLogOpen(false);
+    try {
+      const response = await fetch(`${API}/api/v1/mcp-activity`, {
+        method: "DELETE",
+        headers: await getRequestHeaders(),
+      });
+      if (response.status === 403) {
+        throw new Error("Only DemoAdmin can clear the server activity log.");
+      }
+      if (!response.ok) throw new Error(await responseMessage(response));
+      setActivityRows([]);
+      setActivityClearedAfter(null);
+      setSuccess("Server MCP activity log cleared for all users.");
+    } catch (reason) {
+      setError(
+        reason instanceof Error
+          ? reason.message
+          : "The activity log could not be cleared.",
+      );
+    }
+  }
+
+  const filteredOperations = useMemo(
+    () =>
+      operations.filter(
+        (operation) =>
+          (!operationsCapability ||
+            operation.capability === operationsCapability) &&
+          (!operationsQuery ||
+            `${operation.name} ${operation.title ?? ""} ${operation.description ?? ""}`
+              .toLowerCase()
+              .includes(operationsQuery.toLowerCase())),
+      ),
+    [operations, operationsCapability, operationsQuery],
   );
 
   function openCreate() {
@@ -937,21 +1238,8 @@ export default function Home() {
     setMcpError("");
     setMcpResult("");
     try {
-      const args = JSON.parse(mcpArguments) as unknown;
-      if (!args || typeof args !== "object" || Array.isArray(args)) {
-        throw new Error("Tool arguments must be a JSON object.");
-      }
-      const message = await mcpJsonRpc(
-        mcpEndpoint,
-        {
-          jsonrpc: "2.0",
-          id: Date.now(),
-          method: "tools/call",
-          params: { name: mcpTool, arguments: args },
-        },
-        await getRequestHeaders(),
-      );
-      setMcpResult(JSON.stringify(message.result ?? message, null, 2));
+      const result = await callMcpTool(mcpCapability, mcpTool, mcpArguments);
+      setMcpResult(JSON.stringify(result, null, 2));
     } catch (reason) {
       setMcpError(
         reason instanceof Error ? reason.message : "The MCP call failed.",
@@ -959,6 +1247,160 @@ export default function Home() {
     } finally {
       setMcpLoading(false);
     }
+  }
+
+  function renderOperations() {
+    return (
+      <Card variant="outlined">
+        <CardContent>
+          <Stack
+            direction={{ xs: "column", md: "row" }}
+            spacing={1.5}
+            sx={{ mb: 2 }}
+          >
+            <TextField
+              fullWidth
+              size="small"
+              label="Search operations"
+              value={operationsQuery}
+              onChange={(event) => setOperationsQuery(event.target.value)}
+            />
+            <FormControl size="small" sx={{ minWidth: 170 }}>
+              <InputLabel id="operations-capability">Capability</InputLabel>
+              <Select
+                labelId="operations-capability"
+                label="Capability"
+                value={operationsCapability}
+                onChange={(event) =>
+                  setOperationsCapability(event.target.value)
+                }
+              >
+                <MenuItem value="">All capabilities</MenuItem>
+                <MenuItem value="READONLY">READONLY</MenuItem>
+                <MenuItem value="READWRITE">READWRITE</MenuItem>
+              </Select>
+            </FormControl>
+          </Stack>
+          {operationsError && (
+            <Alert severity="error" sx={{ mb: 2 }}>
+              {operationsError}
+            </Alert>
+          )}
+          {operationsLoading && <CircularProgress size={20} sx={{ mb: 2 }} />}
+          <TableContainer>
+            <Table size="small" aria-label="MCP operations">
+              <TableHead>
+                <TableRow>
+                  <TableCell>Operation</TableCell>
+                  <TableCell>Capability</TableCell>
+                  <TableCell>Endpoint URL</TableCell>
+                  <TableCell>Arguments</TableCell>
+                  <TableCell align="right">Actions</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {filteredOperations.map((operation) => {
+                  const callable = canCallOperation(operation);
+                  return (
+                    <TableRow
+                      key={`${operation.capability}-${operation.name}`}
+                      hover
+                    >
+                      <TableCell sx={{ maxWidth: 360 }}>
+                        <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                          {operation.title ?? operation.name}
+                        </Typography>
+                        <Typography
+                          component="code"
+                          variant="caption"
+                          sx={{ fontFamily: "monospace", display: "block" }}
+                        >
+                          {operation.name}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary">
+                          {operation.description}
+                        </Typography>
+                      </TableCell>
+                      <TableCell>
+                        <Stack spacing={0.5}>
+                          <Chip
+                            size="small"
+                            label={operation.capability}
+                            color={
+                              operation.capability === "READWRITE"
+                                ? "warning"
+                                : "primary"
+                            }
+                          />
+                          <AnnotationChips
+                            annotations={operation.annotations}
+                          />
+                        </Stack>
+                      </TableCell>
+                      <TableCell>
+                        <Typography
+                          component="code"
+                          variant="caption"
+                          sx={{
+                            fontFamily: "monospace",
+                            overflowWrap: "anywhere",
+                          }}
+                        >
+                          POST {operationUrl(operation.endpoint)}
+                        </Typography>
+                      </TableCell>
+                      <TableCell sx={{ maxWidth: 260 }}>
+                        <Typography variant="caption">
+                          {schemaProperties(operation.inputSchema)
+                            .map(
+                              (property) =>
+                                `${property.name}${property.required ? "*" : ""}`,
+                            )
+                            .join(", ") || "None"}
+                        </Typography>
+                      </TableCell>
+                      <TableCell align="right" sx={{ whiteSpace: "nowrap" }}>
+                        <Button
+                          size="small"
+                          onClick={() => openOperation(operation)}
+                        >
+                          Details
+                        </Button>
+                        <Tooltip
+                          title={
+                            callable
+                              ? "Call this operation"
+                              : operation.capability === "READWRITE"
+                                ? "Sign in with the DemoEditor or DemoAdmin role to call READWRITE operations."
+                                : "Sign in to call this operation."
+                          }
+                        >
+                          <span>
+                            <Button
+                              size="small"
+                              variant="contained"
+                              disabled={!callable}
+                              onClick={() => openOperation(operation)}
+                            >
+                              Call
+                            </Button>
+                          </span>
+                        </Tooltip>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+                {!operationsLoading && filteredOperations.length === 0 && (
+                  <TableRow>
+                    <TableCell colSpan={5}>No operations match.</TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        </CardContent>
+      </Card>
+    );
   }
 
   const drawer = (
@@ -1041,6 +1483,19 @@ export default function Home() {
             {label(item)}
           </Button>
         ))}
+        <Button
+          onClick={() => navigate(scenario, "mcp-operations")}
+          variant={isOperations ? "contained" : "text"}
+          color={isOperations ? "primary" : "inherit"}
+          sx={{
+            justifyContent: "flex-start",
+            mb: 0.5,
+            px: 1.5,
+            width: "100%",
+          }}
+        >
+          MCP operations
+        </Button>
       </Box>
       <Button
         onClick={() => {
@@ -1188,7 +1643,30 @@ export default function Home() {
             </Alert>
           )}
           {authError && (
-            <Alert severity="error" sx={{ mb: 3 }}>
+            <Alert
+              severity="error"
+              sx={{ mb: 3 }}
+              action={
+                <Stack direction="row" spacing={1}>
+                  {entraEnabled && (
+                    <Button
+                      color="inherit"
+                      size="small"
+                      onClick={() => void signIn()}
+                    >
+                      Sign in again
+                    </Button>
+                  )}
+                  <Button
+                    color="inherit"
+                    size="small"
+                    onClick={() => window.location.reload()}
+                  >
+                    Reload
+                  </Button>
+                </Stack>
+              }
+            >
               {authError}
             </Alert>
           )}
@@ -1207,17 +1685,21 @@ export default function Home() {
                   ? "MCP Command Center"
                   : isMcpEditor
                     ? "MCP Editor"
-                    : label(entity)}
+                    : isOperations
+                      ? "MCP operations"
+                      : label(entity)}
               </Typography>
               <Typography color="text.secondary" sx={{ mt: 0.5 }}>
                 {isActivity
                   ? "Inspect live, bounded MCP activity across all three domains."
                   : isMcpEditor
                     ? "Discover tools and run prebuilt or custom MCP queries across all three domains."
-                    : `${isAnonymous ? "Browse" : "Browse and manage"} ${label(entity).toLowerCase()} in ${SCENARIOS[scenario].caption}.`}
+                    : isOperations
+                      ? `Browse every MCP tool exposed for ${SCENARIOS[scenario].caption}, with endpoints and arguments, and call them.`
+                      : `${isAnonymous ? "Browse" : "Browse and manage"} ${label(entity).toLowerCase()} in ${SCENARIOS[scenario].caption}.`}
               </Typography>
             </Box>
-            {!isActivity && !isMcpEditor && canWrite && (
+            {!isMcpView && canWrite && (
               <Button variant="contained" onClick={openCreate}>
                 Create {label(entity).replace(/s$/, "")}
               </Button>
@@ -1228,24 +1710,28 @@ export default function Home() {
             key={connectionEndpoint}
             endpoint={connectionEndpoint}
             requiresToken={entraEnabled}
+            anonymousRead={
+              entraEnabled &&
+              settings?.anonymousConnectionEnabled === true &&
+              connectionEndpoint.includes("/readonly/")
+            }
           />
 
           {awaitingSignIn && (
             <Alert severity="info" sx={{ mb: 3 }}>
               {authReady
-                ? isAnonymous
-                  ? "Sign in with your organization account to use MCP tools and view activity."
-                  : "Sign in with your organization account to load records and use MCP tools."
+                ? "Sign in with your organization account to load records and use MCP tools."
                 : "Connecting to Microsoft Entra ID…"}
             </Alert>
           )}
 
-          {!awaitingSignIn && !isActivity && !isMcpEditor && (
+          {!awaitingSignIn && !isMcpView && (
             <Alert severity="info" icon={false} sx={{ mb: 3 }}>
               {isAnonymous ? (
                 <>
                   <strong>Anonymous read-only access.</strong> You are viewing
-                  sample records. Sign in to use MCP tools or make changes.
+                  sample records and can call READONLY MCP tools against them.
+                  Sign in to use READWRITE tools or make changes.
                 </>
               ) : (
                 <>
@@ -1271,11 +1757,18 @@ export default function Home() {
                         label="Capability"
                         value={mcpCapability}
                         onChange={(event) =>
-                          setMcpCapability(event.target.value as McpCapability)
+                          resetEditor(
+                            scenario,
+                            event.target.value as McpCapability,
+                          )
                         }
                       >
                         <MenuItem value="readonly">READONLY</MenuItem>
-                        <MenuItem value="readwrite">READWRITE</MenuItem>
+                        <MenuItem value="readwrite">
+                          {isAnonymous
+                            ? "READWRITE (sign-in required)"
+                            : "READWRITE"}
+                        </MenuItem>
                       </Select>
                     </FormControl>
                     <FormControl fullWidth size="small">
@@ -1310,11 +1803,13 @@ export default function Home() {
                           if (!preset) return;
                           setMcpPreset(preset.id);
                           setMcpTool(preset.tool);
+                          setMcpSuggestion("");
                           setMcpArguments(
                             JSON.stringify(preset.arguments, null, 2),
                           );
                         }}
                       >
+                        <MenuItem value="">Custom query</MenuItem>
                         {mcpPresets.map((preset) => (
                           <MenuItem key={preset.id} value={preset.id}>
                             {preset.label}
@@ -1323,31 +1818,104 @@ export default function Home() {
                       </Select>
                     </FormControl>
                   </Stack>
-                  <FormControl fullWidth size="small">
-                    <InputLabel id="mcp-tool-label">MCP tool</InputLabel>
-                    <Select
-                      labelId="mcp-tool-label"
-                      label="MCP tool"
-                      value={mcpTool}
-                      onChange={(event) => setMcpTool(event.target.value)}
-                      disabled={mcpLoading || mcpTools.length === 0}
-                    >
-                      {mcpTool &&
-                        !mcpTools.some((tool) => tool.name === mcpTool) && (
-                          <MenuItem value={mcpTool}>{mcpTool}</MenuItem>
-                        )}
-                      {mcpTools.map((tool) => (
-                        <MenuItem key={tool.name} value={tool.name}>
-                          {tool.name}
-                        </MenuItem>
-                      ))}
-                    </Select>
-                  </FormControl>
+                  <Stack direction={{ xs: "column", md: "row" }} spacing={2}>
+                    <FormControl fullWidth size="small">
+                      <InputLabel id="mcp-tool-label">MCP tool</InputLabel>
+                      <Select
+                        labelId="mcp-tool-label"
+                        label="MCP tool"
+                        value={mcpTool}
+                        onChange={(event) => {
+                          setMcpPreset("");
+                          selectMcpTool(event.target.value);
+                        }}
+                        disabled={mcpLoading || mcpTools.length === 0}
+                      >
+                        {mcpTool &&
+                          !mcpTools.some((tool) => tool.name === mcpTool) && (
+                            <MenuItem value={mcpTool}>{mcpTool}</MenuItem>
+                          )}
+                        {mcpTools.map((tool) => (
+                          <MenuItem key={tool.name} value={tool.name}>
+                            {tool.title
+                              ? `${tool.title} · ${tool.name}`
+                              : tool.name}
+                          </MenuItem>
+                        ))}
+                      </Select>
+                    </FormControl>
+                    <FormControl fullWidth size="small">
+                      <InputLabel id="mcp-suggestion-label">
+                        Suggested arguments
+                      </InputLabel>
+                      <Select
+                        labelId="mcp-suggestion-label"
+                        label="Suggested arguments"
+                        value={mcpSuggestion}
+                        disabled={!mcpTool}
+                        onChange={(event) => {
+                          const suggestion = mcpSuggestions.find(
+                            (item) => item.label === event.target.value,
+                          );
+                          if (!suggestion) return;
+                          setMcpSuggestion(suggestion.label);
+                          setMcpPreset("");
+                          setMcpArguments(
+                            JSON.stringify(suggestion.arguments, null, 2),
+                          );
+                        }}
+                      >
+                        {mcpSuggestions.map((suggestion) => (
+                          <MenuItem
+                            key={suggestion.label}
+                            value={suggestion.label}
+                          >
+                            {suggestion.label}
+                          </MenuItem>
+                        ))}
+                      </Select>
+                    </FormControl>
+                    <Tooltip title="Add every optional argument this tool accepts (sort, order, filterBy, filter…) while keeping your current values">
+                      <span>
+                        <Button
+                          variant="outlined"
+                          startIcon={<FilterListIcon />}
+                          disabled={!selectedMcpTool?.inputSchema}
+                          onClick={addAllArguments}
+                          sx={{ whiteSpace: "nowrap", height: "100%" }}
+                        >
+                          All arguments
+                        </Button>
+                      </span>
+                    </Tooltip>
+                  </Stack>
                   <Typography variant="caption" color="text.secondary">
-                    {mcpTools.find((tool) => tool.name === mcpTool)
-                      ?.description ??
-                      "Loading tools from the selected MCP endpoint."}
+                    {anonymousReadWrite
+                      ? "Sign in with a DemoEditor account to list and call READWRITE tools."
+                      : (selectedMcpTool?.description ??
+                        "Loading tools from the selected MCP endpoint.")}
                   </Typography>
+                  {selectedMcpProperties.length > 0 && (
+                    <Stack
+                      direction="row"
+                      spacing={0.5}
+                      useFlexGap
+                      sx={{ flexWrap: "wrap" }}
+                    >
+                      {selectedMcpProperties.map((property) => (
+                        <Tooltip
+                          key={property.name}
+                          title={property.description || property.type}
+                        >
+                          <Chip
+                            size="small"
+                            variant={property.required ? "filled" : "outlined"}
+                            label={`${property.name}${property.required ? "*" : ""}: ${property.type}`}
+                          />
+                        </Tooltip>
+                      ))}
+                    </Stack>
+                  )}
                   {mcpCapability === "readwrite" && (
                     <Alert severity="warning">
                       READWRITE calls can change the in-memory demo data. The
@@ -1377,7 +1945,7 @@ export default function Home() {
                     <Button
                       variant="contained"
                       onClick={() => void runMcpQuery()}
-                      disabled={mcpLoading || !mcpTool}
+                      disabled={mcpLoading || !mcpTool || anonymousReadWrite}
                     >
                       {mcpLoading ? "Running…" : "Run query"}
                     </Button>
@@ -1391,10 +1959,13 @@ export default function Home() {
             </Card>
           ) : isActivity && activityDenied ? (
             <Alert severity="warning">
-              The MCP Command Center requires the NovaLabMCP DemoEditor or
-              DemoAdmin role. You can still browse records and use READONLY MCP
-              tools with DemoViewer.
+              You do not have access to the MCP Command Center. Sign in with an
+              account that has a NovaLabMCP DemoViewer, DemoEditor, or DemoAdmin
+              role, or ask an administrator to enable anonymous access in
+              workspace settings.
             </Alert>
+          ) : isOperations ? (
+            renderOperations()
           ) : isActivity ? (
             <Card variant="outlined">
               <CardContent>
@@ -1485,8 +2056,25 @@ export default function Home() {
                     >
                       Clear filters
                     </Button>
+                    <Tooltip title="Hide the events currently listed in this browser. New events still appear.">
+                      <Button onClick={clearActivityView}>Clear view</Button>
+                    </Tooltip>
+                    {canAdmin && (
+                      <Button
+                        color="error"
+                        onClick={() => setClearLogOpen(true)}
+                      >
+                        Clear server log
+                      </Button>
+                    )}
                   </Stack>
                 </Stack>
+                {activityMasked && (
+                  <Alert severity="info" sx={{ mb: 2 }}>
+                    Caller names are hidden in this view. Sign in with the
+                    NovaLabMCP DemoEditor or DemoAdmin role to see them.
+                  </Alert>
+                )}
                 <Divider sx={{ mb: 1 }} />
                 {filteredActivity.length === 0 ? (
                   <Box sx={{ py: 8, textAlign: "center" }}>
@@ -1501,13 +2089,41 @@ export default function Home() {
                     <table className="activity-table">
                       <thead>
                         <tr>
-                          <th>Time</th>
-                          <th>Capability</th>
-                          <th>Scenario</th>
-                          <th>Tool</th>
-                          <th>Caller</th>
-                          <th>Duration</th>
-                          <th>Outcome</th>
+                          {(
+                            [
+                              ["startedAt", "Time"],
+                              ["capability", "Capability"],
+                              ["scenario", "Scenario"],
+                              ["tool", "Tool"],
+                              ["url", "URL"],
+                              ["caller", "Caller"],
+                              ["durationMs", "Duration"],
+                              ["outcome", "Outcome"],
+                            ] as [ActivitySortKey, string][]
+                          ).map(([key, title]) => (
+                            <th
+                              key={key}
+                              aria-sort={
+                                activitySort.key === key
+                                  ? activitySort.direction === "asc"
+                                    ? "ascending"
+                                    : "descending"
+                                  : "none"
+                              }
+                            >
+                              <TableSortLabel
+                                active={activitySort.key === key}
+                                direction={
+                                  activitySort.key === key
+                                    ? activitySort.direction
+                                    : "asc"
+                                }
+                                onClick={() => sortActivity(key)}
+                              >
+                                {title}
+                              </TableSortLabel>
+                            </th>
+                          ))}
                           <th />
                         </tr>
                       </thead>
@@ -1536,6 +2152,23 @@ export default function Home() {
                             <td>{item.scenario}</td>
                             <td>
                               <code>{item.tool}</code>
+                            </td>
+                            <td>
+                              <Typography
+                                component="code"
+                                variant="body2"
+                                title={item.url}
+                                sx={{
+                                  display: "block",
+                                  maxWidth: 320,
+                                  overflow: "hidden",
+                                  textOverflow: "ellipsis",
+                                  whiteSpace: "nowrap",
+                                  fontFamily: "monospace",
+                                }}
+                              >
+                                {item.url || "—"}
+                              </Typography>
                             </td>
                             <td>{item.caller}</td>
                             <td>{item.durationMs} ms</td>
@@ -1743,13 +2376,7 @@ export default function Home() {
               <Select
                 labelId="mobile-entity"
                 label="Navigate entities"
-                value={
-                  isActivity
-                    ? "mcp-activity"
-                    : isMcpEditor
-                      ? "mcp-editor"
-                      : entity
-                }
+                value={entity}
                 onChange={(event) => navigate(scenario, event.target.value)}
               >
                 {SCENARIOS[scenario].entities.map((item) => (
@@ -1757,6 +2384,7 @@ export default function Home() {
                     {label(item)}
                   </MenuItem>
                 ))}
+                <MenuItem value="mcp-operations">MCP operations</MenuItem>
                 <MenuItem value="mcp-activity">MCP Command Center</MenuItem>
                 <MenuItem value="mcp-editor">MCP Editor</MenuItem>
               </Select>
@@ -1942,6 +2570,167 @@ export default function Home() {
               Copy event JSON
             </Button>
           )}
+        </DialogActions>
+      </Dialog>
+
+      <Dialog
+        open={selectedOperation !== null}
+        onClose={() => setSelectedOperation(null)}
+        fullWidth
+        maxWidth="md"
+      >
+        <DialogTitle>
+          {selectedOperation?.title ?? selectedOperation?.name ?? "Operation"}
+        </DialogTitle>
+        {selectedOperation && (
+          <DialogContent>
+            <Stack spacing={2}>
+              <Typography color="text.secondary" variant="body2">
+                {selectedOperation.description}
+              </Typography>
+              <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+                <Chip
+                  size="small"
+                  label={selectedOperation.capability}
+                  color={
+                    selectedOperation.capability === "READWRITE"
+                      ? "warning"
+                      : "primary"
+                  }
+                />
+                <AnnotationChips annotations={selectedOperation.annotations} />
+              </Stack>
+              <TextField
+                label="Endpoint URL"
+                size="small"
+                fullWidth
+                value={operationUrl(selectedOperation.endpoint)}
+                slotProps={{ input: { readOnly: true } }}
+              />
+              <Typography variant="subtitle2">JSON-RPC request</Typography>
+              <HighlightedJson
+                maxHeight={240}
+                value={{
+                  jsonrpc: "2.0",
+                  id: 1,
+                  method: selectedOperation.method,
+                  params: {
+                    name: selectedOperation.name,
+                    arguments: (() => {
+                      try {
+                        return JSON.parse(operationArguments) as unknown;
+                      } catch {
+                        return "<invalid JSON>";
+                      }
+                    })(),
+                  },
+                }}
+              />
+              <Typography variant="subtitle2">Input schema</Typography>
+              <HighlightedJson
+                maxHeight={240}
+                value={selectedOperation.inputSchema ?? {}}
+              />
+              <FormControl fullWidth size="small">
+                <InputLabel id="operation-suggestion-label">
+                  Suggested arguments
+                </InputLabel>
+                <Select
+                  labelId="operation-suggestion-label"
+                  label="Suggested arguments"
+                  value=""
+                  onChange={(event) => {
+                    const suggestion = argumentSuggestions(
+                      selectedOperation.name,
+                      selectedOperation.inputSchema,
+                    ).find((item) => item.label === event.target.value);
+                    if (suggestion) {
+                      setOperationArguments(
+                        JSON.stringify(suggestion.arguments, null, 2),
+                      );
+                    }
+                  }}
+                >
+                  {argumentSuggestions(
+                    selectedOperation.name,
+                    selectedOperation.inputSchema,
+                  ).map((suggestion) => (
+                    <MenuItem key={suggestion.label} value={suggestion.label}>
+                      {suggestion.label}
+                    </MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+              <TextField
+                fullWidth
+                multiline
+                minRows={6}
+                label="Arguments (JSON)"
+                value={operationArguments}
+                onChange={(event) => setOperationArguments(event.target.value)}
+                slotProps={{
+                  htmlInput: {
+                    spellCheck: false,
+                    "aria-label": "Operation arguments JSON",
+                  },
+                }}
+              />
+              {selectedOperation.capability === "READWRITE" && (
+                <Alert severity="warning">
+                  READWRITE operations change the in-memory demo data.
+                </Alert>
+              )}
+              {operationError && (
+                <Alert severity="error">{operationError}</Alert>
+              )}
+              {operationResult !== null && (
+                <McpResultDisplay result={operationResult} />
+              )}
+            </Stack>
+          </DialogContent>
+        )}
+        <DialogActions>
+          <Button onClick={() => setSelectedOperation(null)}>Close</Button>
+          {selectedOperation && (
+            <Button
+              onClick={() =>
+                openOperationInEditor(selectedOperation, operationArguments)
+              }
+            >
+              Open in MCP Editor
+            </Button>
+          )}
+          {selectedOperation && (
+            <Button
+              variant="contained"
+              disabled={
+                operationLoading || !canCallOperation(selectedOperation)
+              }
+              onClick={() => void runOperation()}
+            >
+              {operationLoading ? "Calling…" : "Call operation"}
+            </Button>
+          )}
+        </DialogActions>
+      </Dialog>
+
+      <Dialog open={clearLogOpen} onClose={() => setClearLogOpen(false)}>
+        <DialogTitle>Clear the server activity log?</DialogTitle>
+        <DialogContent>
+          <Typography>
+            This removes every retained MCP event for all users. Live events
+            recorded afterwards will still appear.
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setClearLogOpen(false)}>Cancel</Button>
+          <Button
+            color="error"
+            variant="contained"
+            onClick={() => void clearActivityLog()}
+          >
+            Clear log
+          </Button>
         </DialogActions>
       </Dialog>
 

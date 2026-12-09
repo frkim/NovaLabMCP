@@ -121,7 +121,8 @@ public sealed class ScenarioStoreTests
             [new Claim(ClaimTypes.Name, "demo-user"), new Claim(ClaimTypes.Role, "DemoViewer")], "test"));
 
         Assert.Equal("safe", activity.Track(caller, "READONLY", "itsm", "readonly_itsm_list_tickets", "{\"query\":\"omitted\"}", () => "safe"));
-        Assert.Throws<ArgumentException>(() => activity.Track<string>(caller, "READWRITE", "crm", "readwrite_crm_create_lead", "{}", () => throw new ArgumentException("invalid")));
+        var error = Assert.Throws<ModelContextProtocol.McpException>(() => activity.Track<string>(caller, "READWRITE", "crm", "readwrite_crm_create_lead", "{}", () => throw new ArgumentException("invalid")));
+        Assert.Equal("invalid", error.Message);
 
         var events = activity.List();
         Assert.Equal(2, events.Count);

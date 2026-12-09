@@ -220,6 +220,7 @@ jobs:
               allowAnonymousRead="$ALLOW_ANONYMOUS_READ" \
               authAuthority="https://login.microsoftonline.com/${TENANT_ID}/v2.0" \
               authAudience="$AUDIENCE" \
+              authScope="$API_SCOPE" \
             --query properties.outputs --output json --only-show-errors)"
           jq -er '"api_url=\(.apiUrl.value)\nweb_url=\(.webUrl.value)"' <<< "$outputs" >> "$GITHUB_OUTPUT"
       - name: Verify health, authenticated data, MCP proxy, and SSE access
@@ -257,8 +258,16 @@ jobs:
               wait_for_status 401 "$origin$read_endpoint"
             fi
           done
-          wait_for_status 401 "$mcp_endpoint" --header "Content-Type: application/json" \
-            --header "Accept: application/json, text/event-stream" --data "$mcp_payload"
+          mcp_headers=(--header "Content-Type: application/json" --header "Accept: application/json, text/event-stream")
+          if [[ "$ALLOW_ANONYMOUS_READ" == true ]]; then
+            wait_for_status 200 "$mcp_endpoint" "${mcp_headers[@]}" --data "$mcp_payload"
+            curl --silent --show-error --fail --max-time 15 "$mcp_endpoint" "${mcp_headers[@]}" --data "$mcp_payload" |
+              sed -e 's/^data: //' -e '/^event:/d' |
+              jq -e 'any(.result.tools[]?; .name == "readonly_itsm_list_tickets")' >/dev/null
+          else
+            wait_for_status 401 "$mcp_endpoint" "${mcp_headers[@]}" --data "$mcp_payload"
+          fi
+          wait_for_status 401 "$WEB_URL/api/mcp/readwrite/itsm" "${mcp_headers[@]}" --data "$mcp_payload"
           token="$(az account get-access-token --scope "${API_SCOPE%/*}/.default" --query accessToken --output tsv)"
           echo "::add-mask::$token"
           curl --fail --header "Authorization: Bearer $token" --output /dev/null "$API_URL$read_endpoint"
@@ -272,10 +281,13 @@ jobs:
             --data "$mcp_payload" |
             sed -e 's/^data: //' -e '/^event:/d' |
             jq -e 'any(.result.tools[]?; .name == "readonly_itsm_list_tickets")' >/dev/null
-          stream_status="$(curl --silent --max-time 2 --output /dev/null --write-out '%{http_code}' \
-            --header "Authorization: Bearer $token" "$API_URL/api/v1/mcp-activity/stream" || true)"
-          if [[ "$stream_status" != 403 ]]; then
-            echo "::error::Expected the DemoViewer deployment identity to be denied editor-only SSE access (HTTP 403); got $stream_status."
+          curl --silent --show-error --fail --header "Authorization: Bearer $token" \
+            "$API_URL/api/v1/mcp-activity?page=1&pageSize=1" |
+            jq -e '.masked == true' >/dev/null
+          clear_status="$(curl --silent --max-time 5 --output /dev/null --write-out '%{http_code}' --request DELETE \
+            --header "Authorization: Bearer $token" "$API_URL/api/v1/mcp-activity" || true)"
+          if [[ "$clear_status" != 403 ]]; then
+            echo "::error::Expected the DemoViewer deployment identity to be denied admin-only activity clearing (HTTP 403); got $clear_status."
             exit 1
           fi
           {

@@ -1,7 +1,6 @@
 using System.Security.Claims;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 using ModelContextProtocol.AspNetCore;
@@ -12,8 +11,15 @@ var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = 1_000_000);
 builder.Services.AddOpenApi();
 builder.Services.AddHealthChecks();
+var frontendOrigin = builder.Configuration.GetValue("NOVALABMCP_FRONTEND_ORIGIN", "http://localhost:3000")!;
+string[] allowedMcpOrigins =
+[
+    frontendOrigin,
+    .. (builder.Configuration["NOVALABMCP_MCP_ALLOWED_ORIGINS"] ?? string.Empty)
+        .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+];
 builder.Services.AddCors(options => options.AddDefaultPolicy(policy =>
-    policy.WithOrigins(builder.Configuration.GetValue("NOVALABMCP_FRONTEND_ORIGIN", "http://localhost:3000")!)
+    policy.WithOrigins(frontendOrigin)
         .AllowAnyHeader()
         .AllowAnyMethod()));
 
@@ -21,6 +27,7 @@ var demoAuthEnabled = builder.Configuration.GetValue<bool>("NOVALABMCP_DEMO_AUTH
 var settings = new SettingsStore(builder.Configuration.GetValue("NOVALABMCP_ALLOW_ANONYMOUS_READ", true));
 var authority = builder.Configuration["NOVALABMCP_AUTHORITY"];
 var audience = builder.Configuration["NOVALABMCP_AUDIENCE"];
+var authScope = builder.Configuration["NOVALABMCP_SCOPE"];
 if (demoAuthEnabled && !builder.Environment.IsDevelopment())
 {
     throw new InvalidOperationException("Demo authentication is only permitted in the Development environment.");
@@ -53,6 +60,7 @@ var store = new ScenarioStore();
 // Anonymous readers must never see changes made by signed-in users.
 var anonymousStore = new ScenarioStore();
 var activity = new McpActivityBuffer(builder.Configuration.GetValue("NOVALABMCP_MCP_LOG_CAPACITY", 2000));
+var mcpOperations = new Dictionary<string, List<McpOperation>>(StringComparer.Ordinal);
 builder.Services.AddSingleton(store);
 builder.Services.AddSingleton(activity);
 
@@ -218,10 +226,25 @@ ScenarioStore? SelectReadStore(HttpContext context)
         return store;
     }
 
-    return settings.Get().AnonymousConnectionEnabled && context.User.Identity?.IsAuthenticated != true && !context.Request.Headers.ContainsKey("Authorization")
-        ? anonymousStore
-        : null;
+    return settings.Get().AnonymousConnectionEnabled && IsAnonymousRequest(context) ? anonymousStore : null;
 }
+
+static bool IsAnonymousRequest(HttpContext context) =>
+    context.User.Identity?.IsAuthenticated != true && !context.Request.Headers.ContainsKey("Authorization");
+
+bool? ActivityAccessMasked(HttpContext context)
+{
+    context.Response.Headers.CacheControl = "no-store";
+    if (Authorized(context.User, "DemoEditor"))
+    {
+        return false;
+    }
+
+    return Authorized(context.User, "DemoViewer") || settings.Get().AnonymousConnectionEnabled && IsAnonymousRequest(context) ? true : null;
+}
+
+static IResult DenyActivity(HttpContext context) =>
+    context.User.Identity?.IsAuthenticated == true ? Results.StatusCode(StatusCodes.Status403Forbidden) : Results.Challenge();
 
 static IResult DenyRecordRead(HttpContext context) =>
     context.User.Identity?.IsAuthenticated == true ? Results.Forbid() : Results.Challenge();
@@ -343,9 +366,9 @@ api.MapPost("/demo/reset", (HttpContext context) =>
 api.MapGet("/mcp-activity", (HttpContext context, int page = 1, int pageSize = 50, string? scenario = null,
     string? capability = null, string? outcome = null, string? query = null) =>
 {
-    if (!Authorized(context.User, "DemoEditor"))
+    if (ActivityAccessMasked(context) is not { } masked)
     {
-        return Results.Forbid();
+        return DenyActivity(context);
     }
 
     if (page < 1 || pageSize is < 1 or > 100)
@@ -353,45 +376,67 @@ api.MapGet("/mcp-activity", (HttpContext context, int page = 1, int pageSize = 5
         return Results.BadRequest(new { error = "Page must be positive and pageSize must be between 1 and 100." });
     }
 
-    var filtered = activity.List().Where(item =>
+    var filtered = activity.List().Select(item => masked ? McpActivityBuffer.Mask(item) : item).Where(item =>
         (scenario is null || item.Scenario.Equals(scenario, StringComparison.OrdinalIgnoreCase)) &&
         (capability is null || item.Capability.Equals(capability, StringComparison.OrdinalIgnoreCase)) &&
         (outcome is null || item.Outcome.Equals(outcome, StringComparison.OrdinalIgnoreCase)) &&
         (query is null || JsonSerializer.Serialize(item).Contains(query, StringComparison.OrdinalIgnoreCase))).ToArray();
-    return Results.Ok(new { items = filtered.Skip((page - 1) * pageSize).Take(pageSize), page, pageSize, totalCount = filtered.Length, totalPages = (int)Math.Ceiling(filtered.Length / (double)pageSize), retained = activity.RetainedCount, capacity = activity.Capacity });
+    return Results.Ok(new { items = filtered.Skip((page - 1) * pageSize).Take(pageSize), page, pageSize, totalCount = filtered.Length, totalPages = (int)Math.Ceiling(filtered.Length / (double)pageSize), retained = activity.RetainedCount, capacity = activity.Capacity, masked });
 })
+.AllowAnonymous()
 .WithName("ListMcpActivity")
-.WithSummary("Returns a paginated, newest-first view of retained MCP activity.");
+.WithSummary("Returns a paginated, newest-first view of retained MCP activity; callers are masked for viewers and anonymous visitors.");
+
+api.MapDelete("/mcp-activity", (HttpContext context) =>
+{
+    if (!Authorized(context.User, "DemoAdmin"))
+    {
+        return DenyActivity(context);
+    }
+
+    activity.Clear();
+    return Results.NoContent();
+})
+.WithName("ClearMcpActivity")
+.WithSummary("Clears retained MCP activity; requires DemoAdmin.");
 
 api.MapGet("/mcp-activity/{id}", (HttpContext context, string id) =>
 {
-    if (!Authorized(context.User, "DemoEditor"))
+    if (ActivityAccessMasked(context) is not { } masked)
     {
-        return Results.Forbid();
+        return DenyActivity(context);
     }
 
     var entry = activity.List().FirstOrDefault(item => item.Id == id);
-    return entry is null ? Results.NotFound() : Results.Ok(entry);
+    return entry is null ? Results.NotFound() : Results.Ok(masked ? McpActivityBuffer.Mask(entry) : entry);
 })
+.AllowAnonymous()
 .WithName("GetMcpActivity")
 .WithSummary("Returns one safe MCP activity event.");
 
 api.MapGet("/mcp-activity/stream", async (HttpContext context) =>
 {
-    if (!Authorized(context.User, "DemoEditor"))
+    if (ActivityAccessMasked(context) is not { } masked)
     {
-        context.Response.StatusCode = StatusCodes.Status403Forbidden;
+        await DenyActivity(context).ExecuteAsync(context);
         return;
     }
 
     context.Response.Headers.ContentType = "text/event-stream";
     context.Response.Headers.CacheControl = "no-cache";
+    await context.Response.Body.FlushAsync(context.RequestAborted);
+    var admittedAnonymously = context.User.Identity?.IsAuthenticated != true;
     var reader = activity.Subscribe(context.RequestAborted);
     try
     {
         await foreach (var item in reader.ReadAllAsync(context.RequestAborted))
         {
-            await context.Response.WriteAsync($"data: {JsonSerializer.Serialize(item)}\n\n", context.RequestAborted);
+            if (admittedAnonymously && !settings.Get().AnonymousConnectionEnabled)
+            {
+                break;
+            }
+
+            await context.Response.WriteAsync($"data: {JsonSerializer.Serialize(masked ? McpActivityBuffer.Mask(item) : item, JsonSerializerOptions.Web)}\n\n", context.RequestAborted);
             await context.Response.Body.FlushAsync(context.RequestAborted);
         }
     }
@@ -399,38 +444,134 @@ api.MapGet("/mcp-activity/stream", async (HttpContext context) =>
     {
     }
 })
+.AllowAnonymous()
 .WithName("StreamMcpActivity")
 .WithSummary("Streams safe MCP activity events using Server-Sent Events.");
 
-MapMcpEndpoint<ItsmReadOnlyTools>(app, "/mcp/readonly/itsm", store, activity);
-MapMcpEndpoint<ItsmReadWriteTools>(app, "/mcp/readwrite/itsm", store, activity);
-MapMcpEndpoint<CrmReadOnlyTools>(app, "/mcp/readonly/crm", store, activity);
-MapMcpEndpoint<CrmReadWriteTools>(app, "/mcp/readwrite/crm", store, activity);
-MapMcpEndpoint<ProjectReadOnlyTools>(app, "/mcp/readonly/projects", store, activity);
-MapMcpEndpoint<ProjectReadWriteTools>(app, "/mcp/readwrite/projects", store, activity);
+api.MapGet("/mcp/operations/{scenario}", (HttpContext context, string scenario) =>
+{
+    if (SelectReadStore(context) is null)
+    {
+        return DenyRecordRead(context);
+    }
+
+    return mcpOperations.TryGetValue(scenario, out var operations) ? Results.Ok(new { scenario, operations }) : Results.NotFound();
+})
+.AllowAnonymous()
+.WithName("ListMcpOperations")
+.WithSummary("Returns the registered MCP tools for a scenario, with input schemas and annotations, READONLY first.");
+
+app.MapGet("/.well-known/oauth-protected-resource", (HttpContext context) => ProtectedResourceMetadata(context, null, null))
+    .AllowAnonymous()
+    .WithName("GetProtectedResourceMetadata")
+    .WithSummary("Returns OAuth 2.0 Protected Resource Metadata (RFC 9728) for the API.");
+
+app.MapGet("/.well-known/oauth-protected-resource/mcp/{capability}/{scenario}", (HttpContext context, string capability, string scenario) =>
+        ProtectedResourceMetadata(context, capability, scenario))
+    .AllowAnonymous()
+    .WithName("GetMcpProtectedResourceMetadata")
+    .WithSummary("Returns OAuth 2.0 Protected Resource Metadata (RFC 9728) for one MCP endpoint.");
+
+IResult ProtectedResourceMetadata(HttpContext context, string? capability, string? scenario)
+{
+    context.Response.Headers.CacheControl = "no-store";
+    // Demo authentication has no OAuth authorization server to advertise.
+    if (demoAuthEnabled || capability is not null && (capability is not ("readonly" or "readwrite") || !ScenarioStore.Entities.ContainsKey(scenario!)))
+    {
+        return Results.NotFound();
+    }
+
+    var publicBase = PublicUrls.Base(context.Request);
+    return Results.Json(new Dictionary<string, object>
+    {
+        ["resource"] = capability is null ? publicBase : $"{publicBase}/mcp/{capability}/{scenario}",
+        ["authorization_servers"] = new[] { authority! },
+        ["scopes_supported"] = string.IsNullOrWhiteSpace(authScope) ? Array.Empty<string>() : new[] { authScope },
+        ["bearer_methods_supported"] = new[] { "header" },
+        ["resource_name"] = capability is null ? "NovaLabMCP API" : $"NovaLabMCP {McpServerText.ScenarioTitle(scenario!)} {capability.ToUpperInvariant()} MCP"
+    });
+}
+
+MapMcpEndpoint<ItsmReadOnlyTools>(app, "/mcp/readonly/itsm");
+MapMcpEndpoint<ItsmReadWriteTools>(app, "/mcp/readwrite/itsm");
+MapMcpEndpoint<CrmReadOnlyTools>(app, "/mcp/readonly/crm");
+MapMcpEndpoint<CrmReadWriteTools>(app, "/mcp/readwrite/crm");
+MapMcpEndpoint<ProjectReadOnlyTools>(app, "/mcp/readonly/projects");
+MapMcpEndpoint<ProjectReadWriteTools>(app, "/mcp/readwrite/projects");
 
 app.Run();
 
-void MapMcpEndpoint<TTools>(WebApplication app, string path, ScenarioStore store, McpActivityBuffer activity)
+void MapMcpEndpoint<TTools>(WebApplication app, string path)
+    where TTools : class
+{
+    var segments = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
+    var capability = segments[1];
+    var scenario = segments[2];
+    var main = BuildMcpPipeline<TTools>(capability, scenario, store);
+    // Anonymous readers get a separate pipeline bound to the isolated anonymous data store.
+    var anonymous = capability == "readonly" ? BuildMcpPipeline<TTools>(capability, scenario, anonymousStore) : null;
+
+    var operations = mcpOperations.TryGetValue(scenario, out var existing) ? existing : mcpOperations[scenario] = [];
+    operations.AddRange(main.App.Services.GetServices<McpServerTool>().Select(tool => McpOperation.From(tool.ProtocolTool, capability, path)));
+
+    app.Map(path, branch => branch.Run(async context =>
+    {
+        var origin = context.Request.Headers.Origin.FirstOrDefault();
+        // Only configured origins are trusted; request-derived hosts would allow DNS rebinding.
+        if (!string.IsNullOrEmpty(origin) && !PublicUrls.IsAllowedOrigin(origin, allowedMcpOrigins))
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return;
+        }
+
+        var selected = main;
+        if (!demoAuthEnabled && context.User.Identity?.IsAuthenticated != true)
+        {
+            if (anonymous is null || !settings.Get().AnonymousConnectionEnabled || context.Request.Headers.ContainsKey("Authorization"))
+            {
+                var error = context.Request.Headers.ContainsKey("Authorization") ? "error=\"invalid_token\", " : string.Empty;
+                context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                context.Response.Headers.WWWAuthenticate =
+                    $"Bearer {error}resource_metadata=\"{PublicUrls.Base(context.Request)}/.well-known/oauth-protected-resource{path}\"";
+                return;
+            }
+
+            context.User = McpToolCalls.CreateAnonymousReader();
+            selected = anonymous;
+        }
+
+        McpRequestContext.Url = PublicUrls.Endpoint(context.Request);
+        using var scope = selected.App.Services.CreateScope();
+        context.RequestServices = scope.ServiceProvider;
+        await selected.Pipeline(context);
+    }));
+}
+
+McpPipeline BuildMcpPipeline<TTools>(string capability, string scenario, ScenarioStore pipelineStore)
     where TTools : class
 {
     var mcpBuilder = WebApplication.CreateBuilder();
-    mcpBuilder.Services.AddSingleton(store);
+    mcpBuilder.Services.AddSingleton(pipelineStore);
     mcpBuilder.Services.AddSingleton(activity);
-    var serverBuilder = mcpBuilder.Services.AddMcpServer()
-        .WithHttpTransport(options => options.SessionMode = HttpServerSessionMode.Stateless)
-        .WithTools<TTools>();
-    if (path.StartsWith("/mcp/readonly/", StringComparison.Ordinal))
-    {
-        switch (path)
+    var serverBuilder = mcpBuilder.Services.AddMcpServer(options =>
         {
-            case "/mcp/readonly/itsm":
+            options.ServerInfo = McpServerText.ServerInfo(capability, scenario);
+            options.ServerInstructions = McpServerText.Instructions(capability, scenario);
+        })
+        .WithHttpTransport(options => options.SessionMode = HttpServerSessionMode.Stateless)
+        .WithRequestFilters(filters => filters.AddCallToolFilter(McpServerText.RequireArguments))
+        .WithTools<TTools>();
+    if (capability == "readonly")
+    {
+        switch (scenario)
+        {
+            case "itsm":
                 serverBuilder.WithResources<ItsmResources>().WithPrompts<ItsmPrompts>();
                 break;
-            case "/mcp/readonly/crm":
+            case "crm":
                 serverBuilder.WithResources<CrmResources>().WithPrompts<CrmPrompts>();
                 break;
-            case "/mcp/readonly/projects":
+            case "projects":
                 serverBuilder.WithResources<ProjectResources>().WithPrompts<ProjectPrompts>();
                 break;
         }
@@ -441,20 +582,7 @@ void MapMcpEndpoint<TTools>(WebApplication app, string path, ScenarioStore store
 #pragma warning disable ASP0014
     mcpApp.UseEndpoints(endpoints => endpoints.MapMcp());
 #pragma warning restore ASP0014
-    var pipeline = ((IApplicationBuilder)mcpApp).Build();
-
-    app.Map(path, branch => branch.Run(async context =>
-    {
-        if (!demoAuthEnabled && context.User.Identity?.IsAuthenticated != true)
-        {
-            await context.ChallengeAsync();
-            return;
-        }
-
-        using var scope = mcpApp.Services.CreateScope();
-        context.RequestServices = scope.ServiceProvider;
-        await pipeline(context);
-    }));
+    return new McpPipeline(mcpApp, ((IApplicationBuilder)mcpApp).Build());
 }
 
 static bool Authorized(ClaimsPrincipal caller, string requiredRole) =>
