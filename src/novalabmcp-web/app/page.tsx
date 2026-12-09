@@ -1,5 +1,6 @@
 "use client";
 
+import ApiOutlinedIcon from "@mui/icons-material/ApiOutlined";
 import FilterListIcon from "@mui/icons-material/FilterList";
 import {
   Alert,
@@ -1448,15 +1449,41 @@ export default function Home() {
         SCENARIOS
       </Typography>
       {Object.entries(SCENARIOS).map(([id, value]) => (
-        <Button
-          key={id}
-          onClick={() => changeScenario(id as ScenarioId)}
-          variant={scenario === id && !isActivity ? "contained" : "text"}
-          color={scenario === id ? "primary" : "inherit"}
-          sx={{ justifyContent: "flex-start", mb: 0.5, px: 1.5 }}
-        >
-          {value.label}
-        </Button>
+        <Box key={id} sx={{ position: "relative", mb: 0.5 }}>
+          <Button
+            onClick={() => changeScenario(id as ScenarioId)}
+            variant={scenario === id && !isActivity ? "contained" : "text"}
+            color={scenario === id ? "primary" : "inherit"}
+            sx={{
+              justifyContent: "flex-start",
+              width: "100%",
+              pl: 1.5,
+              pr: 5,
+            }}
+          >
+            {value.label}
+          </Button>
+          <Tooltip title={`MCP operations for ${value.label}`}>
+            <IconButton
+              size="small"
+              aria-label={`MCP operations for ${value.label}`}
+              aria-pressed={scenario === id && isOperations}
+              onClick={() => navigate(id as ScenarioId, "mcp-operations")}
+              sx={{
+                position: "absolute",
+                right: 4,
+                top: "50%",
+                transform: "translateY(-50%)",
+                color:
+                  scenario === id && !isActivity
+                    ? "primary.contrastText"
+                    : "inherit",
+              }}
+            >
+              <ApiOutlinedIcon sx={{ fontSize: 18 }} />
+            </IconButton>
+          </Tooltip>
+        </Box>
       ))}
       <Divider sx={{ my: 2 }} />
       <Typography
@@ -1483,19 +1510,6 @@ export default function Home() {
             {label(item)}
           </Button>
         ))}
-        <Button
-          onClick={() => navigate(scenario, "mcp-operations")}
-          variant={isOperations ? "contained" : "text"}
-          color={isOperations ? "primary" : "inherit"}
-          sx={{
-            justifyContent: "flex-start",
-            mb: 0.5,
-            px: 1.5,
-            width: "100%",
-          }}
-        >
-          MCP operations
-        </Button>
       </Box>
       <Button
         onClick={() => {
