@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       deploy:
-        description: Deploy the validated commit to the protected production environment
+        description: Redeploy the validated commit to production (pushes to main deploy automatically)
         type: boolean
         required: true
         default: false
@@ -17,8 +17,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: novalabmcp-${{ github.workflow }}-${{ github.ref }}-${{ inputs.deploy && 'release' || 'checks' }}
-  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' || !inputs.deploy }}
+  group: novalabmcp-${{ github.workflow }}-${{ github.ref }}-${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.deploy) && 'release' || 'checks' }}
+  cancel-in-progress: ${{ !(github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.deploy)) }}
 
 jobs:
   validate:
@@ -102,7 +102,7 @@ jobs:
           az bicep build --file infra/bicep/apps.bicep --outfile /tmp/novalabmcp-apps.json
 
   build-images:
-    if: github.event_name != 'workflow_dispatch' || !inputs.deploy || github.ref != 'refs/heads/main'
+    if: ${{ !(github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.deploy)) }}
     needs: validate
     runs-on: ubuntu-latest
     steps:
@@ -122,7 +122,7 @@ jobs:
           tags: novalabmcp-web:validation
 
   deploy:
-    if: github.event_name == 'workflow_dispatch' && inputs.deploy == true && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.deploy == true)
     needs: validate
     runs-on: ubuntu-latest
     environment: production
