@@ -40,3 +40,32 @@ test("derives required-argument templates for tools without examples", () => {
     { label: "No arguments", arguments: {} },
   ]);
 });
+
+test("offers complete HR and procurement workflow payloads", () => {
+  const leave = argumentSuggestions("write_hr_create_leave_request", {})[0]
+    .arguments.request;
+  assert.equal(leave.employeeId, "hr-employees-001");
+  assert.equal(leave.status, "Pending");
+  assert.ok(Date.parse(leave.startDate) <= Date.parse(leave.endDate));
+  assert.deepEqual(
+    argumentSuggestions("write_hr_update_leave_request", {})[0].arguments,
+    { id: "hr-leave-requests-001", changes: { status: "Approved" } },
+  );
+
+  const order = argumentSuggestions(
+    "write_procurement_create_purchase_order",
+    {},
+  )[0].arguments.order;
+  assert.equal(order.supplierId, "procurement-suppliers-001");
+  assert.equal(order.itemId, "procurement-inventory-001");
+  assert.ok(Number.isInteger(order.quantity) && order.quantity > 0);
+  assert.ok(order.unitPrice >= 0);
+  assert.deepEqual(
+    argumentSuggestions("write_procurement_update_purchase_order", {})[0]
+      .arguments,
+    {
+      id: "procurement-purchase-orders-001",
+      changes: { status: "Submitted" },
+    },
+  );
+});

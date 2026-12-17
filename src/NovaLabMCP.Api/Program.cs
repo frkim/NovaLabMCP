@@ -498,6 +498,10 @@ MapMcpEndpoint<CrmReadOnlyTools>(app, "/mcp/read/crm");
 MapMcpEndpoint<CrmReadWriteTools>(app, "/mcp/write/crm");
 MapMcpEndpoint<ProjectReadOnlyTools>(app, "/mcp/read/projects");
 MapMcpEndpoint<ProjectReadWriteTools>(app, "/mcp/write/projects");
+MapMcpEndpoint<HrReadOnlyTools>(app, "/mcp/read/hr");
+MapMcpEndpoint<HrReadWriteTools>(app, "/mcp/write/hr");
+MapMcpEndpoint<ProcurementReadOnlyTools>(app, "/mcp/read/procurement");
+MapMcpEndpoint<ProcurementReadWriteTools>(app, "/mcp/write/procurement");
 
 app.Run();
 
@@ -574,6 +578,12 @@ McpPipeline BuildMcpPipeline<TTools>(string capability, string scenario, Scenari
             case "projects":
                 serverBuilder.WithResources<ProjectResources>().WithPrompts<ProjectPrompts>();
                 break;
+            case "hr":
+                serverBuilder.WithResources<HrResources>().WithPrompts<HrPrompts>();
+                break;
+            case "procurement":
+                serverBuilder.WithResources<ProcurementResources>().WithPrompts<ProcurementPrompts>();
+                break;
         }
     }
 
@@ -608,6 +618,10 @@ public static class McpCatalog
         "read_pm_list_milestones", "read_pm_list_risks", "read_pm_get_project_health", "read_pm_get_portfolio_summary",
         "write_pm_create_project", "write_pm_update_project", "write_pm_create_task", "write_pm_update_task",
         "write_pm_assign_task", "write_pm_complete_task", "write_pm_create_milestone", "write_pm_update_milestone",
-        "write_pm_create_risk", "write_pm_update_risk", "write_pm_add_status_update", "write_pm_delete_record"
+        "write_pm_create_risk", "write_pm_update_risk", "write_pm_add_status_update", "write_pm_delete_record",
+        "read_hr_list_departments", "read_hr_list_employees", "read_hr_list_leave_requests", "read_hr_get_leave_request",
+        "write_hr_create_leave_request", "write_hr_update_leave_request", "write_hr_delete_leave_request",
+        "read_procurement_list_suppliers", "read_procurement_list_inventory", "read_procurement_list_purchase_orders", "read_procurement_get_purchase_order",
+        "write_procurement_create_purchase_order", "write_procurement_update_purchase_order", "write_procurement_delete_purchase_order"
     ];
 }

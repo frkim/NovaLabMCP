@@ -29,7 +29,9 @@ request "${api_base}/health/live" >/dev/null
 for scenario_entity in \
   'itsm tickets 40' \
   'crm accounts 25' \
-  'projects projects 12'
+  'projects projects 12' \
+  'hr leave-requests 25' \
+  'procurement purchase-orders 25'
 do
   read -r scenario entity minimum <<<"$scenario_entity"
   count="$(request \
@@ -49,7 +51,11 @@ for capability_scenario in \
   'read crm read_crm_ write_crm_' \
   'write crm write_crm_ read_crm_' \
   'read projects read_pm_ write_pm_' \
-  'write projects write_pm_ read_pm_'
+  'write projects write_pm_ read_pm_' \
+  'read hr read_hr_ write_hr_' \
+  'write hr write_hr_ read_hr_' \
+  'read procurement read_procurement_ write_procurement_' \
+  'write procurement write_procurement_ read_procurement_'
 do
   read -r capability scenario expected forbidden <<<"$capability_scenario"
   response="$(request \
@@ -71,6 +77,10 @@ mcp_call read/crm \
   '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"read_crm_list_accounts","arguments":{"page":1,"pageSize":1}}}'
 mcp_call read/projects \
   '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"read_pm_list_projects","arguments":{"page":1,"pageSize":1}}}'
+mcp_call read/hr \
+  '{"jsonrpc":"2.0","id":20,"method":"tools/call","params":{"name":"read_hr_list_leave_requests","arguments":{"page":1,"pageSize":1,"filterBy":"status","filter":"Pending"}}}'
+mcp_call read/procurement \
+  '{"jsonrpc":"2.0","id":21,"method":"tools/call","params":{"name":"read_procurement_list_inventory","arguments":{"page":1,"pageSize":1,"sort":"name"}}}'
 
 mcp_result() {
   request \
@@ -120,9 +130,37 @@ mcp_call write/crm \
 mcp_call write/projects \
   "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{\"name\":\"write_pm_create_task\",\"arguments\":{\"task\":{\"name\":\"${task_name}\",\"projectId\":\"${project_id}\"}}}}"
 
+for scenario in hr procurement; do
+  if [[ "$scenario" == hr ]]; then
+    tool="write_hr_create_leave_request"
+    args='{"request":{"name":"Smoke leave","employeeId":"hr-employees-001","startDate":"2027-01-18","endDate":"2027-01-22","status":"Pending"}}'
+    entity="leave-requests"
+    update_tool="write_hr_update_leave_request"
+    delete_tool="write_hr_delete_leave_request"
+    status="Approved"
+  else
+    tool="write_procurement_create_purchase_order"
+    args='{"order":{"name":"Smoke purchase","supplierId":"procurement-suppliers-001","itemId":"procurement-inventory-001","quantity":10,"unitPrice":125,"status":"Draft"}}'
+    entity="purchase-orders"
+    update_tool="write_procurement_update_purchase_order"
+    delete_tool="write_procurement_delete_purchase_order"
+    status="Submitted"
+  fi
+  payload="$(jq -nc --arg tool "$tool" --argjson args "$args" \
+    '{jsonrpc:"2.0",id:22,method:"tools/call",params:{name:$tool,arguments:$args}}')"
+  created="$(mcp_result "write/$scenario" "$payload" |
+    jq -er 'select(.result.isError != true) | .result.content[0].text | fromjson | .id')"
+  mcp_call "write/$scenario" "$(jq -nc --arg tool "$update_tool" --arg id "$created" --arg status "$status" \
+    '{jsonrpc:"2.0",id:23,method:"tools/call",params:{name:$tool,arguments:{id:$id,changes:{status:$status}}}}')"
+  request -H "X-Demo-Role: ${role}" "${api_base}/api/v1/${scenario}/${entity}/${created}" |
+    jq -e --arg status "$status" '.status == $status' >/dev/null
+  mcp_call "write/$scenario" "$(jq -nc --arg tool "$delete_tool" --arg id "$created" \
+    '{jsonrpc:"2.0",id:24,method:"tools/call",params:{name:$tool,arguments:{id:$id,confirm:true}}}')"
+done
+
 request -H "X-Demo-Role: ${role}" \
   "${api_base}/api/v1/mcp-activity?page=1&pageSize=50" |
   jq -e '.totalCount >= 7 and .masked == false and any(.items[]; .outcome == "Forbidden")
     and all(.items[]; (.url | startswith("http")) and (.url | contains("/mcp/")))' >/dev/null
 
-printf 'REST and MCP smoke checks passed for ITSM, CRM, and Projects.\n'
+printf 'REST and MCP smoke checks passed for ITSM, CRM, Projects, HR, and Procurement.\n'

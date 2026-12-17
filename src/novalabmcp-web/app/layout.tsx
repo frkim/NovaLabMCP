@@ -5,7 +5,7 @@ import { Providers } from "./providers";
 export const metadata: Metadata = {
   title: "NovaLabMCP | Business systems simulator",
   description:
-    "Explore realistic enterprise data and observe MCP activity across three isolated scenarios.",
+    "Explore realistic enterprise data and observe MCP activity across five isolated scenarios.",
 };
 
 export default function RootLayout({

@@ -169,3 +169,127 @@ public sealed class ProjectPrompts
         any project record.
         """;
 }
+
+[McpServerResourceType]
+public sealed class HrResources
+{
+    [McpServerResource(UriTemplate = "novalabmcp://hr/glossary", Name = "HR & Leave Management glossary", MimeType = "text/markdown")]
+    [Description("HR department, employee, and leave request definitions.")]
+    public static string Glossary() => """
+        # HR & Leave Management glossary
+
+        Employees belong to a department through departmentId and have an active flag.
+        Leave requests link to an active employee through employeeId and include name,
+        startDate, endDate, and status: Pending, Approved, or Rejected.
+        Dates use YYYY-MM-DD; endDate must not precede startDate.
+        Pending requests await a decision; only Approved requests represent approved
+        absence. Use READ tools to investigate requests, employees, and departments.
+        Paginate through all matching records before reporting totals or overlap.
+        Do not infer leave entitlement, staffing requirements, or approval policy.
+        """;
+}
+
+[McpServerPromptType]
+public sealed class HrPrompts
+{
+    [McpServerPrompt(Name = "hr_leave_review")]
+    [Description("Reviews leave requests and pending decisions for a requested period.")]
+    public static string LeaveReview(
+        [Description("The date or date range to review.")] string dateRange) => $"""
+        Review HR leave requests for {dateRange}.
+        Use READ tools to inspect leave requests, employees, and departments.
+        Follow all result pages and compare startDate and endDate with the requested
+        period. Summarize requests by status and department, pending decisions, and
+        overlapping approved absences. Distinguish facts from potential coverage
+        concerns; staffing requirements and leave entitlement are not provided.
+        Do not change records; request user approval before any WRITE operation.
+        """;
+
+    [McpServerPrompt(Name = "hr_department_coverage_review")]
+    [Description("Reviews department employees and approved leave overlaps without making changes.")]
+    public static string DepartmentCoverageReview(
+        [Description("The department name or ID.")] string department,
+        [Description("The date or date range to review.")] string dateRange) => $"""
+        Review potential leave coverage concerns for department {department} during {dateRange}.
+        Use READ tools to identify the department and its active employees, then
+        inspect their leave requests across all matching pages. Separate Approved,
+        Pending, and Rejected requests and report overlapping approved absences.
+        Do not assume minimum staffing levels or declare a policy violation.
+        Cite relevant record IDs, identify missing context, and do not modify records.
+        """;
+
+    [McpServerPrompt(Name = "hr_leave_request_review")]
+    [Description("Analyzes one leave request using its employee and department context.")]
+    public static string LeaveRequestReview(
+        [Description("The leave request ID.")] string requestId) => $"""
+        Analyze HR leave request {requestId}.
+        Use READ tools to retrieve the request, identify its employee and department,
+        and inspect other requests that overlap its dates. Follow all relevant
+        result pages. Summarize dates, status, employee activity, and possible
+        department coverage concerns, separating evidence from assumptions.
+        Do not approve, reject, delete, or otherwise change the request.
+        """;
+}
+
+[McpServerResourceType]
+public sealed class ProcurementResources
+{
+    [McpServerResource(UriTemplate = "novalabmcp://procurement/glossary", Name = "Procurement & Inventory glossary", MimeType = "text/markdown")]
+    [Description("Procurement supplier, inventory, and purchase order definitions.")]
+    public static string Glossary() => """
+        # Procurement & Inventory glossary
+
+        Inventory items include name, sku, quantity, and reorderLevel. Compare
+        quantity with reorderLevel to identify possible replenishment needs.
+        Purchase orders link supplierId to a supplier and itemId to an inventory
+        item. Orders include name, a positive integer quantity, a nonnegative
+        unitPrice, and status: Draft, Submitted, Received, or Cancelled.
+        Order value is quantity multiplied by unitPrice. Use a record's currency
+        when present; never infer a missing currency or aggregate unlike currencies.
+        Draft orders are not submitted; Received and Cancelled are not outstanding.
+        Do not assume changing order status adjusts inventory or infer delivery dates.
+        Use READ tools and all matching pages before reporting totals or shortages.
+        """;
+}
+
+[McpServerPromptType]
+public sealed class ProcurementPrompts
+{
+    [McpServerPrompt(Name = "procurement_replenishment_review")]
+    [Description("Reviews inventory against reorder levels and outstanding purchase orders.")]
+    public static string ReplenishmentReview() => """
+        Review procurement inventory for replenishment needs.
+        Use READ tools to inspect inventory, purchase orders, and suppliers across
+        all result pages. Compare quantity with reorderLevel and associate Draft
+        and Submitted orders by itemId. Report low-stock items, pending quantities,
+        and potential gaps without assuming delivery dates or automatic stock updates.
+        Separate Draft from Submitted orders. Do not create or change orders;
+        request user approval before any WRITE operation.
+        """;
+
+    [McpServerPrompt(Name = "procurement_supplier_review")]
+    [Description("Summarizes a supplier's purchase orders and inventory associations.")]
+    public static string SupplierReview(
+        [Description("The supplier name or ID.")] string supplier) => $"""
+        Review procurement supplier {supplier}.
+        Use READ tools to identify the supplier, inspect its purchase orders, and
+        retrieve relevant inventory through list filters. Follow all matching
+        result pages. Summarize order counts, quantities, and quantity-times-unitPrice
+        values by status and currency, keeping Cancelled orders separate. Report
+        missing currency separately; do not infer delivery performance. Identify evidence-backed
+        follow-ups without modifying records.
+        """;
+
+    [McpServerPrompt(Name = "procurement_purchase_order_review")]
+    [Description("Analyzes one purchase order and its supplier and inventory context.")]
+    public static string PurchaseOrderReview(
+        [Description("The purchase order ID.")] string orderId) => $"""
+        Analyze procurement purchase order {orderId}.
+        Use READ tools to retrieve the order and inspect its linked supplier,
+        inventory item, and other orders for that item. Follow all relevant pages.
+        Summarize status, quantity, unitPrice, calculated order value using the
+        recorded currency if present, current stock, reorder level, and potential duplicate
+        replenishment. Do not infer arrival dates or automatic inventory updates.
+        Do not submit, receive, cancel, delete, or otherwise change the order.
+        """;
+}
