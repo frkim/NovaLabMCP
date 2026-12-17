@@ -88,6 +88,8 @@ records=(
   'itsm|tickets|40|status|Resolved|INC-41000'
   'crm|accounts|25|industry|Financial Services|Northstar Components'
   'projects|projects|12|status|Planning|Global ERP Finance Rollout'
+  'hr|employees|20|departmentId|hr-departments-001|Avery Chen'
+  'procurement|inventory|20|category|Technology|USB-C Docking Station'
 )
 
 for setting in false; do
@@ -158,7 +160,7 @@ done
 mcp_headers=("${json[@]}" -H 'Accept: application/json, text/event-stream')
 mcp_data() { sed -n 's/^data: //p' | head -n 1; }
 tools_list='{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'
-for scenario in itsm crm projects; do
+for scenario in itsm crm projects hr procurement; do
   expect_status 200 POST "/mcp/read/${scenario}" "${mcp_headers[@]}" -d "$tools_list" | mcp_data |
     assert_json "Anonymous READ MCP tools/list failed for ${scenario}." \
       '(.result.tools | length) > 0 and all(.result.tools[]; .name | startswith("read_"))'

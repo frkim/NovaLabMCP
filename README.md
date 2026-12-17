@@ -1,7 +1,8 @@
 # NovaLabMCP
 
 NovaLabMCP is an in-memory enterprise systems simulator demonstrating isolated
-IT Service Desk, CRM & Sales, and Project Management scenarios through a .NET
+IT Service Desk, CRM & Sales, Project Management, HR & Leave Management, and
+Procurement & Inventory scenarios through a .NET
 10 REST API and separate read-only/read-write MCP Streamable HTTP endpoints.
 The Next.js application provides a scenario data explorer and a live MCP
 Command Center.
@@ -54,10 +55,10 @@ npm audit
 
 ## REST and MCP
 
-- REST base path: `/api/v1/{itsm|crm|projects}/{entity}`
+- REST base path: `/api/v1/{itsm|crm|projects|hr|procurement}/{entity}`
 - OpenAPI: `/openapi/v1.json`
 - Health: `/health/live` and `/health/ready`
-- MCP tools: `/mcp/{read|write}/{itsm|crm|projects}`
+- MCP tools: `/mcp/{read|write}/{itsm|crm|projects|hr|procurement}`
 - MCP operations (tool schemas and annotations): `/api/v1/mcp/operations/{scenario}`
 - MCP activity: `/api/v1/mcp-activity` (`DELETE` clears it for `DemoAdmin`) and
   `/api/v1/mcp-activity/stream`
@@ -80,7 +81,8 @@ can connect to the IT Service Desk read-only endpoint:
 
 Use `/mcp/write/itsm`, `/mcp/read/crm`,
 `/mcp/write/crm`, `/mcp/read/projects`, or
-`/mcp/write/projects` for other capabilities. In local development, set
+`/mcp/write/projects`, `/mcp/{read|write}/hr`, or
+`/mcp/{read|write}/procurement` for other capabilities. In local development, set
 `X-Demo-Role: DemoEditor` in the MCP client's HTTP headers to exercise write
 tools. Never send demo-role headers to production; deployed requests use
 bearer-token authentication and server-side role claims.
@@ -99,6 +101,23 @@ events; viewers and anonymous visitors (when anonymous reads are enabled) see
 masked callers. When anonymous reads are enabled, unauthenticated clients can
 also use the READ MCP endpoints against the isolated sample data. REST/UI
 mutations are not reported as MCP commands.
+
+## Business scenarios
+
+| Scenario | Sample data and demo flow |
+|---|---|
+| IT Service Desk | Investigate incidents, assign support, and resolve tickets. |
+| CRM & Sales | Review accounts and pipeline, qualify leads, and log activities. |
+| Project Management | Track projects, task dependencies, milestones, and delivery risks. |
+| HR & Leave Management | Browse departments and employees, review pending leave, and create or approve requests. |
+| Procurement & Inventory | Review suppliers and stock levels, then create and submit replenishment orders. |
+
+HR uses its own employees, separate from service desk employees. Leave requests
+require an active HR employee and an ordered date range. Purchase orders require
+an existing supplier and inventory item, a positive whole quantity, and a
+non-negative unit price. Deleting related parent records is blocked.
+Order status changes are simulated; receiving an order does not automatically
+change stock levels. Use the REST inventory editor to adjust demo quantities.
 
 ## Repository map
 

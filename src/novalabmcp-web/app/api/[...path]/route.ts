@@ -2,6 +2,8 @@ type RouteContext = {
   params: Promise<{ path: string[] }>;
 };
 
+const scenarios = ["itsm", "crm", "projects", "hr", "procurement"];
+
 async function forward(request: Request, context: RouteContext) {
   const target = process.env.API_PROXY_TARGET;
   if (!target) {
@@ -21,7 +23,7 @@ async function forward(request: Request, context: RouteContext) {
       (path.length === 5 &&
         (path[2] !== "mcp" ||
           !["read", "write"].includes(path[3]) ||
-          !["itsm", "crm", "projects"].includes(path[4]))))
+          !scenarios.includes(path[4]))))
   ) {
     return Response.json({ title: "Not found." }, { status: 404 });
   }
@@ -32,7 +34,7 @@ async function forward(request: Request, context: RouteContext) {
     isMcpRequest &&
     (path.length !== 3 ||
       !["read", "write"].includes(path[1]) ||
-      !["itsm", "crm", "projects"].includes(path[2]))
+      !scenarios.includes(path[2]))
   ) {
     return Response.json(
       { title: "The MCP endpoint was not found." },

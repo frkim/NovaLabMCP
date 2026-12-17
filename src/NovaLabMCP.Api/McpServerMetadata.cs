@@ -64,6 +64,8 @@ public static class McpServerText
         "itsm" => "IT Service Desk",
         "crm" => "CRM & Sales",
         "projects" => "Project Management",
+        "hr" => "HR & Leave Management",
+        "procurement" => "Procurement & Inventory",
         _ => scenario
     };
 

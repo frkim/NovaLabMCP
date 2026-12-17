@@ -1,18 +1,24 @@
 # Architecture
 
 NovaLabMCP is a single-process demo application with an in-memory store. The
-ASP.NET Core host exposes REST endpoints, six separate MCP Streamable HTTP
+ASP.NET Core host exposes REST endpoints, ten separate MCP Streamable HTTP
 endpoints, health checks, and an SSE activity stream. The Next.js app calls the
 REST API and proxies same-origin `/api/*` requests to the configured backend in
 Container Apps.
 
 ## Data and domain boundaries
 
-`ScenarioStore` owns three explicitly keyed datasets: `itsm`, `crm`, and
-`projects`. Collection routes and tool methods always specify a scenario and
+`ScenarioStore` owns five explicitly keyed datasets: `itsm`, `crm`, `projects`,
+`hr`, and `procurement`. Collection routes and tool methods always specify a scenario and
 entity; there is no mutable process-wide active-scenario setting. Seed data is
 created deterministically on startup and can be reset by a demo admin in
 Development. All records disappear on process restart.
+
+HR owns departments, employees, and leave requests; its employee IDs cannot be
+substituted with service desk employees. Procurement owns suppliers, inventory,
+and purchase orders. Their local references, dates, statuses, and numeric fields
+are validated on both create and update. Parent deletion is blocked while
+dependent records exist. Purchase order statuses do not trigger stock movements.
 
 The store serializes in-process reads and writes with a lock and returns deep
 copies for reads. Shared CRUD and pagination code is currently implemented in

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -15,7 +16,9 @@ public sealed class ScenarioStore
         {
             ["itsm"] = ["tickets", "employees", "teams", "assets", "comments", "knowledge"],
             ["crm"] = ["accounts", "contacts", "leads", "opportunities", "activities", "products", "sales-teams"],
-            ["projects"] = ["portfolios", "projects", "milestones", "tasks", "team-members", "risks", "status-updates"]
+            ["projects"] = ["portfolios", "projects", "milestones", "tasks", "team-members", "risks", "status-updates"],
+            ["hr"] = ["departments", "employees", "leave-requests"],
+            ["procurement"] = ["suppliers", "inventory", "purchase-orders"]
         };
 
     public void Reset()
@@ -31,7 +34,9 @@ public sealed class ScenarioStore
         ["items"] = new JsonArray(
             Scenario("itsm", "IT Service Desk", "Contoso IT Service Desk"),
             Scenario("crm", "CRM & Sales", "Contoso CRM & Sales"),
-            Scenario("projects", "Project Management", "Contoso Project Management"))
+            Scenario("projects", "Project Management", "Contoso Project Management"),
+            Scenario("hr", "HR & Leave Management", "Contoso HR & Leave Management"),
+            Scenario("procurement", "Procurement & Inventory", "Contoso Procurement & Inventory"))
     };
 
     public JsonObject List(string scenario, string entity, int page, int pageSize, string? query, string? sort, string? order, string? filterBy, string? filterValue)
@@ -180,7 +185,8 @@ public sealed class ScenarioStore
             "tickets" => new[] { "title", "status", "priority", "requesterId" },
             "employees" or "teams" or "assets" or "knowledge" or "accounts" or "contacts" or "leads" or "opportunities" or
                 "activities" or "products" or "sales-teams" or "portfolios" or "projects" or "milestones" or "tasks" or
-                "team-members" or "risks" or "status-updates" => new[] { "name" },
+                "team-members" or "risks" or "status-updates" or "departments" or "leave-requests" or "suppliers" or
+                "inventory" or "purchase-orders" => new[] { "name" },
             "comments" => new[] { "ticketId", "body", "author" },
             _ => Array.Empty<string>()
         };
@@ -190,6 +196,85 @@ public sealed class ScenarioStore
             if (string.IsNullOrWhiteSpace(item[key]?.ToString()))
             {
                 throw new ArgumentException($"{key} is required.");
+            }
+        }
+
+        if (scenario == "hr" && entity == "employees")
+        {
+            if (!Exists("hr", "departments", item["departmentId"]?.ToString()))
+            {
+                throw new ArgumentException("Employees require an existing HR department.");
+            }
+
+            if (item["active"] is not JsonValue activeValue || !activeValue.TryGetValue<bool>(out var active))
+            {
+                throw new ArgumentException("Employee active must be a boolean.");
+            }
+
+            if (!active && currentId is not null && records["hr"]["leave-requests"].Any(request => request["employeeId"]?.ToString() == currentId))
+            {
+                throw new ArgumentException("Employees with leave requests must remain active.");
+            }
+        }
+
+        if (scenario == "hr" && entity == "leave-requests")
+        {
+            if (!records["hr"]["employees"].Any(employee => employee["id"]?.ToString() == item["employeeId"]?.ToString() &&
+                employee["active"] is JsonValue activeValue && activeValue.TryGetValue<bool>(out var active) && active))
+            {
+                throw new ArgumentException("Leave requests require an active HR employee.");
+            }
+
+            if (!DateOnly.TryParseExact(item["startDate"]?.ToString(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var startDate) ||
+                !DateOnly.TryParseExact(item["endDate"]?.ToString(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var endDate))
+            {
+                throw new ArgumentException("Leave startDate and endDate must be valid dates in yyyy-MM-dd format.");
+            }
+
+            if (startDate > endDate)
+            {
+                throw new ArgumentException("Leave startDate must be on or before endDate.");
+            }
+
+            if (item["status"]?.ToString() is not ("Pending" or "Approved" or "Rejected"))
+            {
+                throw new ArgumentException("Leave status must be Pending, Approved, or Rejected.");
+            }
+        }
+
+        if (scenario == "procurement" && entity == "inventory")
+        {
+            if (!decimal.TryParse(item["quantity"]?.ToString(), NumberStyles.Number, CultureInfo.InvariantCulture, out var quantity) ||
+                quantity < 0 || decimal.Truncate(quantity) != quantity ||
+                !decimal.TryParse(item["reorderLevel"]?.ToString(), NumberStyles.Number, CultureInfo.InvariantCulture, out var reorderLevel) ||
+                reorderLevel < 0 || decimal.Truncate(reorderLevel) != reorderLevel)
+            {
+                throw new ArgumentException("Inventory quantity and reorderLevel must be non-negative whole numbers.");
+            }
+        }
+
+        if (scenario == "procurement" && entity == "purchase-orders")
+        {
+            if (!Exists("procurement", "suppliers", item["supplierId"]?.ToString()) ||
+                !Exists("procurement", "inventory", item["itemId"]?.ToString()))
+            {
+                throw new ArgumentException("Purchase orders require an existing procurement supplier and inventory item.");
+            }
+
+            if (!decimal.TryParse(item["quantity"]?.ToString(), NumberStyles.Number, CultureInfo.InvariantCulture, out var quantity) ||
+                quantity <= 0 || decimal.Truncate(quantity) != quantity)
+            {
+                throw new ArgumentException("Purchase order quantity must be a positive whole number.");
+            }
+
+            if (!decimal.TryParse(item["unitPrice"]?.ToString(), NumberStyles.Number, CultureInfo.InvariantCulture, out var unitPrice) || unitPrice < 0)
+            {
+                throw new ArgumentException("Purchase order unitPrice must be non-negative.");
+            }
+
+            if (item["status"]?.ToString() is not ("Draft" or "Submitted" or "Received" or "Cancelled"))
+            {
+                throw new ArgumentException("Purchase order status must be Draft, Submitted, Received, or Cancelled.");
             }
         }
 
@@ -327,6 +412,10 @@ public sealed class ScenarioStore
             "crm" when entity == "accounts" => records["crm"]["contacts"].Any(item => item["accountId"]?.ToString() == id) || records["crm"]["opportunities"].Any(item => item["accountId"]?.ToString() == id),
             "projects" when entity == "projects" => records["projects"]["tasks"].Any(item => item["projectId"]?.ToString() == id && item["status"]?.ToString() != "Completed") ||
                 records["projects"]["risks"].Any(item => item["projectId"]?.ToString() == id && item["status"]?.ToString() != "Closed"),
+            "hr" when entity == "departments" => records["hr"]["employees"].Any(item => item["departmentId"]?.ToString() == id),
+            "hr" when entity == "employees" => records["hr"]["leave-requests"].Any(item => item["employeeId"]?.ToString() == id),
+            "procurement" when entity == "suppliers" => records["procurement"]["purchase-orders"].Any(item => item["supplierId"]?.ToString() == id),
+            "procurement" when entity == "inventory" => records["procurement"]["purchase-orders"].Any(item => item["itemId"]?.ToString() == id),
             _ => false
         };
 
@@ -422,7 +511,72 @@ internal static class SeedData
         SeedItsm(Add);
         SeedCrm(Add);
         SeedProjects(Add);
+        SeedHr(Add);
+        SeedProcurement(Add);
         return data;
+    }
+
+    private static void SeedHr(SeedAdder add)
+    {
+        string[] departments = ["Engineering", "Finance", "People Operations", "Sales", "Customer Success"];
+        for (var i = 0; i < departments.Length; i++)
+        {
+            add("hr", "departments", i, ("name", departments[i]), ("costCenter", $"CC-{110 + i * 10}"),
+                ("location", new[] { "Seattle", "London", "Toronto", "Dublin", "Seattle" }[i]));
+        }
+
+        for (var i = 0; i < 20; i++)
+        {
+            add("hr", "employees", i, ("name", Names[i]), ("departmentId", $"hr-departments-{i % 5 + 1:000}"),
+                ("active", i < 18), ("email", $"{Names[i].ToLowerInvariant().Replace(' ', '.')}@example.com"),
+                ("jobTitle", new[] { "Software Engineer", "Financial Analyst", "People Partner", "Account Executive", "Customer Success Manager" }[i % 5]),
+                ("location", new[] { "Seattle", "London", "Toronto", "Dublin" }[i % 4]));
+        }
+
+        for (var i = 0; i < 25; i++)
+        {
+            var startDate = new DateOnly(2026, 3, 2).AddDays(i * 3);
+            var days = i % 5 + 1;
+            add("hr", "leave-requests", i, ("name", $"{Names[i % 18]} · {new[] { "Annual leave", "Personal leave", "Family leave", "Study leave" }[i % 4]}"),
+                ("employeeId", $"hr-employees-{i % 18 + 1:000}"),
+                ("startDate", startDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
+                ("endDate", startDate.AddDays(days - 1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
+                ("status", new[] { "Pending", "Approved", "Rejected" }[i % 3]));
+        }
+    }
+
+    private static void SeedProcurement(SeedAdder add)
+    {
+        string[] suppliers = ["Northstar Office Supply", "Juniper Workplace Solutions", "Harborview Technology", "Clearwater Safety Products",
+            "Redstone Industrial Parts", "Summit Packaging", "Bluehaven Electronics", "Cedar & Finch Furniture", "Westbridge Logistics", "Everwell Facilities"];
+        for (var i = 0; i < suppliers.Length; i++)
+        {
+            add("procurement", "suppliers", i, ("name", suppliers[i]), ("email", $"orders{i + 1}@example.com"),
+                ("category", new[] { "Office supplies", "Technology", "Facilities", "Industrial", "Logistics" }[i % 5]),
+                ("paymentTerms", i % 2 == 0 ? "Net 30" : "Net 60"), ("location", new[] { "Seattle", "Austin", "Toronto", "Dublin", "London" }[i % 5]));
+        }
+
+        string[] inventory = ["USB-C Docking Station", "Ergonomic Keyboard", "Wireless Mouse", "27-inch Monitor", "Noise-cancelling Headset",
+            "Laptop Stand", "HDMI Cable", "Network Patch Cable", "Printer Toner", "Recycled Copy Paper",
+            "Safety Gloves", "Protective Eyewear", "First Aid Kit", "Shipping Carton", "Packing Tape",
+            "Desk Chair", "Adjustable Desk", "Surge Protector", "Conference Speakerphone", "Barcode Scanner"];
+        for (var i = 0; i < inventory.Length; i++)
+        {
+            add("procurement", "inventory", i, ("name", inventory[i]), ("sku", $"CTO-STOCK-{i + 1:000}"),
+                ("quantity", i % 6 == 0 ? 0 : 8 + i * 7), ("reorderLevel", 10 + i % 4 * 5),
+                ("category", new[] { "Technology", "Office supplies", "Safety", "Facilities" }[i % 4]),
+                ("location", i % 2 == 0 ? "Seattle warehouse" : "London warehouse"));
+        }
+
+        for (var i = 0; i < 25; i++)
+        {
+            add("procurement", "purchase-orders", i, ("name", $"PO-{62001 + i} · {inventory[i % inventory.Length]}"),
+                ("supplierId", $"procurement-suppliers-{i % suppliers.Length + 1:000}"),
+                ("itemId", $"procurement-inventory-{i % inventory.Length + 1:000}"),
+                ("quantity", 5 + i % 8 * 5), ("unitPrice", 12.50m + i % 10 * 24.75m),
+                ("status", new[] { "Draft", "Submitted", "Received", "Cancelled" }[i % 4]), ("currency", "USD"),
+                ("orderDate", new DateOnly(2026, 2, 1).AddDays(i * 2).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)));
+        }
     }
 
     private static void SeedItsm(SeedAdder add)

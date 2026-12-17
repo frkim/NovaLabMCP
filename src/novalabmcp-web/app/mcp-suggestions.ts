@@ -16,6 +16,91 @@ type Example = [label: string, args: Record<string, unknown>];
 
 // Seed-aware examples that exercise the richer list arguments and realistic payloads.
 const EXAMPLES: Record<string, Example[]> = {
+  read_hr_list_departments: [["Departments by name", { sort: "name" }]],
+  read_hr_list_employees: [
+    [
+      "Employees in one department",
+      { filterBy: "departmentId", filter: "hr-departments-001", sort: "name" },
+    ],
+  ],
+  read_hr_list_leave_requests: [
+    [
+      "Pending leave, earliest first",
+      { filterBy: "status", filter: "Pending", sort: "startDate" },
+    ],
+  ],
+  read_hr_get_leave_request: [
+    ["Get a leave request", { id: "hr-leave-requests-001" }],
+  ],
+  write_hr_create_leave_request: [
+    [
+      "Request annual leave",
+      {
+        request: {
+          name: "Annual leave request",
+          employeeId: "hr-employees-001",
+          startDate: "2027-01-18",
+          endDate: "2027-01-22",
+          status: "Pending",
+        },
+      },
+    ],
+  ],
+  write_hr_update_leave_request: [
+    [
+      "Approve a leave request",
+      { id: "hr-leave-requests-001", changes: { status: "Approved" } },
+    ],
+  ],
+  write_hr_delete_leave_request: [
+    [
+      "Delete a leave request (confirmed)",
+      { id: "hr-leave-requests-025", confirm: true },
+    ],
+  ],
+  read_procurement_list_suppliers: [["Suppliers by name", { sort: "name" }]],
+  read_procurement_list_inventory: [
+    ["Inventory by name", { sort: "name", page: 1, pageSize: 20 }],
+  ],
+  read_procurement_list_purchase_orders: [
+    [
+      "Submitted orders",
+      { filterBy: "status", filter: "Submitted", sort: "name" },
+    ],
+  ],
+  read_procurement_get_purchase_order: [
+    ["Get a purchase order", { id: "procurement-purchase-orders-001" }],
+  ],
+  write_procurement_create_purchase_order: [
+    [
+      "Replenish office equipment",
+      {
+        order: {
+          name: "Office equipment replenishment",
+          supplierId: "procurement-suppliers-001",
+          itemId: "procurement-inventory-001",
+          quantity: 10,
+          unitPrice: 125,
+          status: "Draft",
+        },
+      },
+    ],
+  ],
+  write_procurement_update_purchase_order: [
+    [
+      "Submit a purchase order",
+      {
+        id: "procurement-purchase-orders-001",
+        changes: { status: "Submitted" },
+      },
+    ],
+  ],
+  write_procurement_delete_purchase_order: [
+    [
+      "Delete a purchase order (confirmed)",
+      { id: "procurement-purchase-orders-025", confirm: true },
+    ],
+  ],
   read_itsm_list_tickets: [
     [
       "Open P1 incidents, soonest due first",

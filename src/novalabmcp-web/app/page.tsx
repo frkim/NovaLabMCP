@@ -56,7 +56,7 @@ import {
 import { useAuth, useSettings, useThemePreference } from "./providers";
 import { SettingsMenu } from "./settings-menu";
 
-type ScenarioId = "itsm" | "crm" | "projects";
+type ScenarioId = "itsm" | "crm" | "projects" | "hr" | "procurement";
 type RecordData = Record<string, unknown> & { id: string };
 type PageResult = {
   items: RecordData[];
@@ -161,6 +161,16 @@ const SCENARIOS: Record<
       "risks",
       "status-updates",
     ],
+  },
+  hr: {
+    label: "HR & Leave Management",
+    caption: "Contoso HR & Leave Management",
+    entities: ["departments", "employees", "leave-requests"],
+  },
+  procurement: {
+    label: "Procurement & Inventory",
+    caption: "Contoso Procurement & Inventory",
+    entities: ["suppliers", "inventory", "purchase-orders"],
   },
 };
 
@@ -313,6 +323,71 @@ const MCP_PRESETS: Record<ScenarioId, Record<McpCapability, McpPreset[]>> = {
           task: {
             name: "MCP editor sample task",
             projectId: "projects-projects-001",
+          },
+        },
+      },
+    ],
+  },
+  hr: {
+    read: [
+      {
+        id: "leave-requests",
+        label: "Review pending leave requests",
+        tool: "read_hr_list_leave_requests",
+        arguments: { filterBy: "status", filter: "Pending", sort: "startDate" },
+      },
+      {
+        id: "employees",
+        label: "List HR employees",
+        tool: "read_hr_list_employees",
+        arguments: { page: 1, pageSize: 10 },
+      },
+    ],
+    write: [
+      {
+        id: "create-leave-request",
+        label: "Create a sample leave request",
+        tool: "write_hr_create_leave_request",
+        arguments: {
+          request: {
+            name: "Annual leave request",
+            employeeId: "hr-employees-001",
+            startDate: "2027-01-18",
+            endDate: "2027-01-22",
+            status: "Pending",
+          },
+        },
+      },
+    ],
+  },
+  procurement: {
+    read: [
+      {
+        id: "purchase-orders",
+        label: "Review submitted purchase orders",
+        tool: "read_procurement_list_purchase_orders",
+        arguments: { filterBy: "status", filter: "Submitted", sort: "name" },
+      },
+      {
+        id: "inventory",
+        label: "Browse inventory",
+        tool: "read_procurement_list_inventory",
+        arguments: { page: 1, pageSize: 10, sort: "name" },
+      },
+    ],
+    write: [
+      {
+        id: "create-purchase-order",
+        label: "Create a sample purchase order",
+        tool: "write_procurement_create_purchase_order",
+        arguments: {
+          order: {
+            name: "Office equipment replenishment",
+            supplierId: "procurement-suppliers-001",
+            itemId: "procurement-inventory-001",
+            quantity: 10,
+            unitPrice: 125,
+            status: "Draft",
           },
         },
       },
@@ -1138,7 +1213,19 @@ export default function Home() {
               priority: "P3",
               requesterId: "itsm-employees-001",
             }
-          : { name: "" },
+          : scenario === "hr"
+            ? entity === "leave-requests"
+              ? MCP_PRESETS.hr.write[0].arguments.request
+              : entity === "employees"
+                ? { name: "", departmentId: "hr-departments-001", active: true }
+                : { name: "" }
+            : scenario === "procurement"
+              ? entity === "purchase-orders"
+                ? MCP_PRESETS.procurement.write[0].arguments.order
+                : entity === "inventory"
+                  ? { name: "", sku: "", quantity: 0, reorderLevel: 10 }
+                  : { name: "" }
+              : { name: "" },
         null,
         2,
       ),
@@ -1691,9 +1778,9 @@ export default function Home() {
               </Typography>
               <Typography color="text.secondary" sx={{ mt: 0.5 }}>
                 {isActivity
-                  ? "Inspect live, bounded MCP activity across all three domains."
+                  ? "Inspect live, bounded MCP activity across all five domains."
                   : isMcpEditor
-                    ? "Discover tools and run prebuilt or custom MCP queries across all three domains."
+                    ? "Discover tools and run prebuilt or custom MCP queries across all five domains."
                     : isOperations
                       ? `Browse every MCP tool exposed for ${SCENARIOS[scenario].caption}, with endpoints and arguments, and call them.`
                       : `${isAnonymous ? "Browse" : "Browse and manage"} ${label(entity).toLowerCase()} in ${SCENARIOS[scenario].caption}.`}

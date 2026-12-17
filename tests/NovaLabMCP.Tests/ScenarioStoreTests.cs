@@ -33,6 +33,233 @@ public sealed class ScenarioStoreTests
         Assert.Equal(20, store.Count("projects", "status-updates"));
     }
 
+    [Theory]
+    [InlineData("hr", "HR & Leave Management", new[] { "departments", "employees", "leave-requests" })]
+    [InlineData("procurement", "Procurement & Inventory", new[] { "suppliers", "inventory", "purchase-orders" })]
+    public void Scenarios_NewScenario_ExposesTitleAndEntities(string scenario, string title, string[] entities)
+    {
+        var store = new ScenarioStore();
+        var discovered = Assert.Single(store.Scenarios()["items"]!.AsArray(), item => item!["id"]!.ToString() == scenario)!;
+
+        Assert.Equal(title, discovered["name"]!.ToString());
+        Assert.Equal(entities, ScenarioStore.Entities[scenario]);
+        Assert.Equal(entities, discovered["entities"]!.AsArray().Select(entity => entity!.ToString()));
+    }
+
+    [Theory]
+    [InlineData("hr", "departments", 5)]
+    [InlineData("hr", "employees", 20)]
+    [InlineData("hr", "leave-requests", 25)]
+    [InlineData("procurement", "suppliers", 10)]
+    [InlineData("procurement", "inventory", 20)]
+    [InlineData("procurement", "purchase-orders", 25)]
+    public void SeedData_NewEntity_HasDeterministicValidRecords(string scenario, string entity, int count)
+    {
+        var store = new ScenarioStore();
+        var items = store.List(scenario, entity, 1, 50, null, null, null, null, null)["items"]!.AsArray();
+
+        Assert.Equal(count, store.Count(scenario, entity));
+        Assert.Equal(count, items.Count);
+        for (var i = 0; i < items.Count; i++)
+        {
+            var item = items[i]!.AsObject();
+            var id = $"{scenario}-{entity}-{i + 1:000}";
+            Assert.Equal(id, item["id"]!.ToString());
+            Assert.False(string.IsNullOrWhiteSpace(item["name"]!.ToString()));
+            Assert.NotNull(store.Update(scenario, entity, id, item));
+        }
+    }
+
+    [Theory]
+    [InlineData("hr", "departments")]
+    [InlineData("hr", "employees")]
+    [InlineData("hr", "leave-requests")]
+    [InlineData("procurement", "suppliers")]
+    [InlineData("procurement", "inventory")]
+    [InlineData("procurement", "purchase-orders")]
+    public void Crud_NewEntity_PreservesIsolationAndDefensiveCopies(string scenario, string entity)
+    {
+        var store = new ScenarioStore();
+        var otherStore = new ScenarioStore();
+        var originalCount = store.Count(scenario, entity);
+        var input = store.Get(scenario, entity, $"{scenario}-{entity}-001")!;
+        input["name"] = "Synthetic CRUD record";
+
+        var created = store.Create(scenario, entity, input);
+        var id = created["id"]!.ToString();
+        Assert.NotEqual(input["id"]!.ToString(), id);
+        input["name"] = "Changed input";
+        created["name"] = "Changed result";
+        var listed = store.List(scenario, entity, 1, 50, "Synthetic CRUD record", null, null, null, null)["items"]!.AsArray();
+        Assert.Single(listed);
+        listed[0]!["name"] = "Changed list result";
+        Assert.Equal("Synthetic CRUD record", store.Get(scenario, entity, id)!["name"]!.ToString());
+        Assert.Null(otherStore.Get(scenario, entity, id));
+        if (entity == "employees")
+        {
+            Assert.Null(store.Get("itsm", "employees", id));
+            Assert.Equal(30, store.Count("itsm", "employees"));
+        }
+
+        var updated = store.Update(scenario, entity, id, new JsonObject { ["name"] = "Updated CRUD record", ["id"] = "ignored" })!;
+        Assert.Equal(id, updated["id"]!.ToString());
+        Assert.Equal("Updated CRUD record", store.Get(scenario, entity, id)!["name"]!.ToString());
+        updated["name"] = "Changed update result";
+        Assert.Equal("Updated CRUD record", store.Get(scenario, entity, id)!["name"]!.ToString());
+        Assert.True(store.Delete(scenario, entity, id));
+        Assert.Null(store.Get(scenario, entity, id));
+        Assert.False(store.Delete(scenario, entity, id));
+        Assert.Equal(originalCount, store.Count(scenario, entity));
+    }
+
+    [Theory]
+    [InlineData("hr", "leave-requests", "Pending", 9)]
+    [InlineData("procurement", "purchase-orders", "Submitted", 6)]
+    public void List_NewScenario_CombinesSearchFilterSortAndPagination(string scenario, string entity, string status, int total)
+    {
+        var store = new ScenarioStore();
+        var page = store.List(scenario, entity, 2, 4, status.ToLowerInvariant(), "name", "desc", "status", status);
+        var all = store.List(scenario, entity, 1, 50, status.ToLowerInvariant(), "name", "desc", "status", status)["items"]!.AsArray();
+
+        Assert.Equal(total, page["totalCount"]!.GetValue<int>());
+        Assert.Equal((int)Math.Ceiling(total / 4d), page["totalPages"]!.GetValue<int>());
+        Assert.Equal(all.Skip(4).Take(4).Select(item => item!["id"]!.ToString()),
+            page["items"]!.AsArray().Select(item => item!["id"]!.ToString()));
+        Assert.All(page["items"]!.AsArray(), item => Assert.Equal(status, item!["status"]!.ToString()));
+    }
+
+    [Theory]
+    [InlineData("hr", "departments", """{"name":" "}""", "name is required.")]
+    [InlineData("hr", "employees", """{"name":null}""", "name is required.")]
+    [InlineData("hr", "leave-requests", """{"name":""}""", "name is required.")]
+    [InlineData("procurement", "suppliers", """{"name":null}""", "name is required.")]
+    [InlineData("procurement", "inventory", """{"name":""}""", "name is required.")]
+    [InlineData("procurement", "purchase-orders", """{"name":" "}""", "name is required.")]
+    [InlineData("hr", "employees", """{"departmentId":null}""", "Employees require an existing HR department.")]
+    [InlineData("hr", "employees", """{"departmentId":"itsm-teams-001"}""", "Employees require an existing HR department.")]
+    [InlineData("hr", "employees", """{"active":null}""", "Employee active must be a boolean.")]
+    [InlineData("hr", "employees", """{"active":"true"}""", "Employee active must be a boolean.")]
+    [InlineData("hr", "leave-requests", """{"employeeId":"itsm-employees-001"}""", "Leave requests require an active HR employee.")]
+    [InlineData("hr", "leave-requests", """{"employeeId":"projects-team-members-001"}""", "Leave requests require an active HR employee.")]
+    [InlineData("hr", "leave-requests", """{"employeeId":"hr-employees-019"}""", "Leave requests require an active HR employee.")]
+    [InlineData("hr", "leave-requests", """{"employeeId":null}""", "Leave requests require an active HR employee.")]
+    [InlineData("hr", "leave-requests", """{"startDate":"2026-02-30"}""", "Leave startDate and endDate must be valid dates in yyyy-MM-dd format.")]
+    [InlineData("hr", "leave-requests", """{"endDate":null}""", "Leave startDate and endDate must be valid dates in yyyy-MM-dd format.")]
+    [InlineData("hr", "leave-requests", """{"endDate":"03/02/2026"}""", "Leave startDate and endDate must be valid dates in yyyy-MM-dd format.")]
+    [InlineData("hr", "leave-requests", """{"startDate":"2026-04-01","endDate":"2026-03-01"}""", "Leave startDate must be on or before endDate.")]
+    [InlineData("hr", "leave-requests", """{"status":"Cancelled"}""", "Leave status must be Pending, Approved, or Rejected.")]
+    [InlineData("hr", "leave-requests", """{"status":null}""", "Leave status must be Pending, Approved, or Rejected.")]
+    [InlineData("procurement", "inventory", """{"quantity":-1}""", "Inventory quantity and reorderLevel must be non-negative whole numbers.")]
+    [InlineData("procurement", "inventory", """{"quantity":1.5}""", "Inventory quantity and reorderLevel must be non-negative whole numbers.")]
+    [InlineData("procurement", "inventory", """{"quantity":null}""", "Inventory quantity and reorderLevel must be non-negative whole numbers.")]
+    [InlineData("procurement", "inventory", """{"reorderLevel":-1}""", "Inventory quantity and reorderLevel must be non-negative whole numbers.")]
+    [InlineData("procurement", "inventory", """{"reorderLevel":0.5}""", "Inventory quantity and reorderLevel must be non-negative whole numbers.")]
+    [InlineData("procurement", "inventory", """{"reorderLevel":"invalid"}""", "Inventory quantity and reorderLevel must be non-negative whole numbers.")]
+    [InlineData("procurement", "purchase-orders", """{"supplierId":"crm-accounts-001"}""", "Purchase orders require an existing procurement supplier and inventory item.")]
+    [InlineData("procurement", "purchase-orders", """{"itemId":"itsm-assets-001"}""", "Purchase orders require an existing procurement supplier and inventory item.")]
+    [InlineData("procurement", "purchase-orders", """{"supplierId":null}""", "Purchase orders require an existing procurement supplier and inventory item.")]
+    [InlineData("procurement", "purchase-orders", """{"quantity":0}""", "Purchase order quantity must be a positive whole number.")]
+    [InlineData("procurement", "purchase-orders", """{"quantity":-1}""", "Purchase order quantity must be a positive whole number.")]
+    [InlineData("procurement", "purchase-orders", """{"quantity":2.5}""", "Purchase order quantity must be a positive whole number.")]
+    [InlineData("procurement", "purchase-orders", """{"quantity":null}""", "Purchase order quantity must be a positive whole number.")]
+    [InlineData("procurement", "purchase-orders", """{"unitPrice":-0.01}""", "Purchase order unitPrice must be non-negative.")]
+    [InlineData("procurement", "purchase-orders", """{"unitPrice":"invalid"}""", "Purchase order unitPrice must be non-negative.")]
+    [InlineData("procurement", "purchase-orders", """{"status":"Approved"}""", "Purchase order status must be Draft, Submitted, Received, or Cancelled.")]
+    [InlineData("procurement", "purchase-orders", """{"status":null}""", "Purchase order status must be Draft, Submitted, Received, or Cancelled.")]
+    public void CreateAndUpdate_InvalidNewRecord_RejectWithoutMutation(string scenario, string entity, string changesJson, string message)
+    {
+        var store = new ScenarioStore();
+        var id = $"{scenario}-{entity}-001";
+        var original = store.Get(scenario, entity, id)!;
+        var count = store.Count(scenario, entity);
+        var changes = JsonNode.Parse(changesJson)!.AsObject();
+        var input = original.DeepClone().AsObject();
+        foreach (var (key, value) in changes)
+        {
+            input[key] = value?.DeepClone();
+        }
+
+        Assert.Equal(message, Assert.Throws<ArgumentException>(() => store.Create(scenario, entity, input)).Message);
+        Assert.Equal(message, Assert.Throws<ArgumentException>(() => store.Update(scenario, entity, id, changes)).Message);
+        Assert.Equal(count, store.Count(scenario, entity));
+        Assert.True(JsonNode.DeepEquals(original, store.Get(scenario, entity, id)));
+    }
+
+    [Fact]
+    public void Update_EmployeeWithLeaveRequests_PreventsDeactivation()
+    {
+        var store = new ScenarioStore();
+
+        var error = Assert.Throws<ArgumentException>(() =>
+            store.Update("hr", "employees", "hr-employees-001", new JsonObject { ["active"] = false }));
+
+        Assert.Equal("Employees with leave requests must remain active.", error.Message);
+        Assert.True(store.Get("hr", "employees", "hr-employees-001")!["active"]!.GetValue<bool>());
+        Assert.NotNull(store.Update("hr", "employees", "hr-employees-020", new JsonObject { ["active"] = true }));
+    }
+
+    [Fact]
+    public void CreateAndUpdate_NewRecords_AcceptNumericAndDateBoundaries()
+    {
+        var store = new ScenarioStore();
+        var inventory = store.Create("procurement", "inventory", new JsonObject
+        {
+            ["name"] = "Replacement stock", ["sku"] = "TEST-001", ["quantity"] = 0, ["reorderLevel"] = 0
+        });
+        var order = store.Create("procurement", "purchase-orders", new JsonObject
+        {
+            ["name"] = "Warranty replacement", ["supplierId"] = "procurement-suppliers-001",
+            ["itemId"] = inventory["id"]!.ToString(), ["quantity"] = 1, ["unitPrice"] = 0, ["status"] = "Draft"
+        });
+        Assert.NotNull(store.Update("procurement", "purchase-orders", order["id"]!.ToString(), new JsonObject { ["unitPrice"] = 12.75m }));
+
+        var leave = store.Create("hr", "leave-requests", new JsonObject
+        {
+            ["name"] = "One day leave", ["employeeId"] = "hr-employees-001",
+            ["startDate"] = "2028-02-29", ["endDate"] = "2028-02-29", ["status"] = "Pending"
+        });
+        Assert.NotNull(store.Update("hr", "leave-requests", leave["id"]!.ToString(), new JsonObject { ["status"] = "Approved" }));
+    }
+
+    [Theory]
+    [InlineData("hr", "departments", "employees", "departmentId", 1)]
+    [InlineData("hr", "employees", "leave-requests", "employeeId", 2)]
+    [InlineData("procurement", "suppliers", "purchase-orders", "supplierId", 3)]
+    [InlineData("procurement", "inventory", "purchase-orders", "itemId", 4)]
+    public void Delete_ReferencedParent_RequiresRemovingAllChildrenAndResetRestoresSeeds(
+        string scenario, string entity, string childEntity, string referenceField, int recordNumber)
+    {
+        var store = new ScenarioStore();
+        var id = $"{scenario}-{entity}-{recordNumber:000}";
+        var count = store.Count(scenario, entity);
+        var children = store.List(scenario, childEntity, 1, 50, null, null, null, referenceField, id)["items"]!.AsArray();
+        Assert.NotEmpty(children);
+        Assert.Throws<InvalidOperationException>(() => store.Delete(scenario, entity, id));
+        Assert.Equal(count, store.Count(scenario, entity));
+
+        foreach (var child in children)
+        {
+            if (childEntity == "employees")
+            {
+                var requests = store.List("hr", "leave-requests", 1, 50, null, null, null, "employeeId", child!["id"]!.ToString())["items"]!.AsArray();
+                foreach (var request in requests)
+                {
+                    Assert.True(store.Delete("hr", "leave-requests", request!["id"]!.ToString()));
+                }
+            }
+
+            Assert.True(store.Delete(scenario, childEntity, child!["id"]!.ToString()));
+        }
+
+        Assert.True(store.Delete(scenario, entity, id));
+        store.Reset();
+        Assert.Equal(count, store.Count(scenario, entity));
+        Assert.NotNull(store.Get(scenario, entity, id));
+        Assert.Equal(children.Count,
+            store.List(scenario, childEntity, 1, 50, null, null, null, referenceField, id)["totalCount"]!.GetValue<int>());
+        Assert.Throws<InvalidOperationException>(() => store.Delete(scenario, entity, id));
+    }
+
     [Fact]
     public void should_return_defensive_copies_when_a_record_is_read()
     {

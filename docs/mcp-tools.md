@@ -3,10 +3,13 @@
 The official `ModelContextProtocol.AspNetCore` SDK exposes Streamable HTTP
 servers. Each capability/scenario is a separate endpoint:
 
-| Capability | IT Service Desk | CRM & Sales | Project Management |
-|---|---|---|---|
-| READ | `/mcp/read/itsm` | `/mcp/read/crm` | `/mcp/read/projects` |
-| WRITE | `/mcp/write/itsm` | `/mcp/write/crm` | `/mcp/write/projects` |
+| Scenario | READ | WRITE |
+|---|---|---|
+| IT Service Desk | `/mcp/read/itsm` | `/mcp/write/itsm` |
+| CRM & Sales | `/mcp/read/crm` | `/mcp/write/crm` |
+| Project Management | `/mcp/read/projects` | `/mcp/write/projects` |
+| HR & Leave Management | `/mcp/read/hr` | `/mcp/write/hr` |
+| Procurement & Inventory | `/mcp/read/procurement` | `/mcp/write/procurement` |
 
 The frontend's **MCP connection** card shows a copyable absolute URL. It
 defaults to READ for the active scenario; in **MCP Editor**, it follows
@@ -65,8 +68,9 @@ the same access rules as record reads.
 
 `tools/list` returns only the registered catalog for that endpoint. Names are
 prefixed `read_itsm_`/`write_itsm_`,
-`read_crm_`/`write_crm_`, or
-`read_pm_`/`write_pm_`. The REST catalog routes expose the corresponding
+`read_crm_`/`write_crm_`, `read_pm_`/`write_pm_`,
+`read_hr_`/`write_hr_`, or `read_procurement_`/`write_procurement_`.
+The REST catalog routes expose the corresponding
 tool names for the UI and client setup.
 
 ## Representative tools
@@ -80,6 +84,19 @@ tool names for the UI and client setup.
 - Projects: `read_pm_list_projects`, `read_pm_get_project_health`,
   `write_pm_create_task`, `write_pm_assign_task`,
   `write_pm_complete_task`, `write_pm_add_status_update`.
+- HR: `read_hr_list_departments`, `read_hr_list_employees`,
+  `read_hr_list_leave_requests`, `read_hr_get_leave_request`,
+  `write_hr_create_leave_request`, `write_hr_update_leave_request`,
+  `write_hr_delete_leave_request`.
+- Procurement: `read_procurement_list_suppliers`,
+  `read_procurement_list_inventory`, `read_procurement_list_purchase_orders`,
+  `read_procurement_get_purchase_order`, `write_procurement_create_purchase_order`,
+  `write_procurement_update_purchase_order`, `write_procurement_delete_purchase_order`.
+
+The MCP Editor includes seeded examples for requesting and approving leave and
+creating and submitting purchase orders. Create payloads use `request` for HR
+and `order` for procurement. Updates use `id` and `changes`; deletes require
+`id` and `confirm: true`. Parent collections can be managed through REST/UI.
 
 Each tool validates its bounded input through the shared store. List tools
 (`list_*` and `search_knowledge`) accept `page`, `pageSize` (1-50), `query`,
@@ -110,6 +127,11 @@ READ endpoints also expose a domain glossary through `resources/list` and
   `opportunity_risk_review`, `prepare_account_briefing`.
 - Projects: `novalabmcp://projects/glossary`, `portfolio_health_review`,
   `project_risk_assessment`, `weekly_status_report`.
+- HR: `novalabmcp://hr/glossary`, `hr_leave_review`,
+  `hr_department_coverage_review`, `hr_leave_request_review`.
+- Procurement: `novalabmcp://procurement/glossary`,
+  `procurement_replenishment_review`, `procurement_supplier_review`,
+  `procurement_purchase_order_review`.
 
 Prompts direct clients to use READ tools for investigation; they do not
 authorize or perform mutations. WRITE endpoints do not register resources
@@ -135,8 +157,8 @@ curl -sS http://localhost:5290/mcp/read/itsm \
   -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"read_itsm_list_tickets","arguments":{"page":1,"pageSize":10}}}'
 ```
 
-Run `bash tests/smoke-test.sh` to verify REST seed data, all six catalogs,
+Run `bash tests/smoke-test.sh` to verify REST seed data, all ten catalogs,
 read-only calls, tool annotations, sorting, authorized writes, a denied write,
-and activity capture with URLs across all three domains. After a Release build,
+and activity capture with URLs across all five domains. After a Release build,
 `bash tests/anonymous-read-smoke.sh` checks the production-mode anonymous REST
 and READ MCP boundaries, masking, metadata, and Origin rules.
